@@ -21,10 +21,11 @@ function next() {
   round.value++
   load()
 }
-// Keep server and initial client markup identical (also on static hosting
-// when a player opens a URL with a query seed).
-onMounted(start)
-watch(() => props.seed, start)
+// On Pages, Nuxt first hydrates the prerendered route without its query,
+// then restores the visitor's URL. Don't show a provisional random board.
+const routeReady = ref(false)
+onNuxtReady(() => { routeReady.value = true })
+watch([routeReady, () => props.seed], ([ready]) => { if (ready) start() })
 </script>
 
 <template>
