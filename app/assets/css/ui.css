@@ -89,10 +89,18 @@
   white-space: nowrap;
 }
 
-@media (max-width: 560px) {
-  .topbar__title .en {
-    display: none;
+@media (max-width: 700px) {
+  /* Keep the title and guide together, regardless of how many actions a
+     particular game needs. The action row may wrap on narrow phones. */
+  .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.2rem 0.5rem;
+    padding-block: 0.35rem;
   }
+  .topbar__title { flex-wrap: wrap; gap: 0.1rem 0.5rem; }
+  .topbar__title .en, .topbar__spacer, .topbar__actions:empty { display: none; }
+  .topbar__actions { grid-column: 1 / -1; grid-row: 2; }
 }
 
 /* ---- Stage: board + side panel ---- */

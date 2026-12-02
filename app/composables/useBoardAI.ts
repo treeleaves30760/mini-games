@@ -43,8 +43,9 @@ export function useBoardAI<TPayload extends object, TResult>(options: BoardAIOpt
     if (worker) return worker;
     if (workerBroken || typeof Worker === "undefined") return null;
     try {
-      worker = options.createWorker();
-      worker.onmessage = (event: MessageEvent<BoardAIWorkerMessage<TResult>>) => {
+      const target = options.createWorker();
+      worker = target;
+      target.onmessage = (event: MessageEvent<BoardAIWorkerMessage<TResult>>) => {
         const message = event.data;
         if (!pending || message.id !== pending.id) return;
         if (message.type === "progress") {
@@ -55,7 +56,9 @@ export function useBoardAI<TPayload extends object, TResult>(options: BoardAIOpt
         pending = null;
         handlers.onResult(message.info);
       };
-      worker.onerror = () => {
+      target.onerror = () => {
+        // A queued error from a cancelled search must not dispose its replacement.
+        if (target !== worker) return;
         // The worker script failed (e.g. blocked or missing): finish the
         // pending request on the main thread and stop using workers.
         workerBroken = true;

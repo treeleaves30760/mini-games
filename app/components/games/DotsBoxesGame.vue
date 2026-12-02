@@ -21,19 +21,15 @@ const props = defineProps({
 });
 const emit = defineEmits(["solved"]);
 
-// Grid: DOTS = 5×5, BOXES = 4×4
-// Edges: horizontal (5 rows × 4 cols = 20) + vertical (4 rows × 5 cols = 20) = 40 total
-const TOTAL_EDGES = 40;
-const TOTAL_BOXES = 16;
-
-const rng = makeRng(props.seed);
+let rng = makeRng(props.seed);
 
 // ---- state ----
-const edges    = ref(new Set());                      // drawn edge indices
-const owners   = ref(new Array(16).fill(0));          // 0=none 1=player 2=ai
-const turn     = ref(1);                              // 1=player 2=ai
+const mode     = ref("ai");
+const edges    = ref(new Set());
+const owners   = ref(new Array(16).fill(0)); // 0=none, 1=pink, 2=blue
+const turn     = ref(1);
 const hovered  = ref(-1);
-const animBox  = ref(-1);
+const bonusTurn = ref(false);
 const gameOver = ref(false);
 const overlay  = reactive({ open: false, title: "", sub: "" });
 const stats    = reactive({ wins: 0, losses: 0, draws: 0 });
@@ -41,11 +37,13 @@ const stats    = reactive({ wins: 0, losses: 0, draws: 0 });
 // ---- place edge ----
 let aiTimer = null;
 
-async function placeEdge(ei) {
-  if (gameOver.value || turn.value !== 1) return;
-  if (edges.value.has(ei)) return;
+const humanTurn = computed(() => !gameOver.value && (mode.value === "local" || turn.value === 1));
+const firstLabel = computed(() => mode.value === "ai" ? "你" : "粉方");
+const secondLabel = computed(() => mode.value === "ai" ? "電腦" : "藍方");
 
-  doPlace(ei, 1);
+function placeEdge(ei) {
+  if (!humanTurn.value || edges.value.has(ei)) return;
+  doPlace(ei, turn.value);
 }
 
 function doPlace(ei, player) {
@@ -54,63 +52,46 @@ function doPlace(ei, player) {
   edges.value = result.edges;
   owners.value = result.owners;
 
-  if (result.claimed > 0) {
-    // Animate last claimed box (find it by scanning newly owned boxes)
-    for (let bi = 0; bi < TOTAL_BOXES; bi++) {
-      if (result.owners[bi] === player) animBox.value = bi;
-    }
-    setTimeout(() => { animBox.value = -1; }, 350);
-  }
+  hovered.value = -1;
+  bonusTurn.value = result.keepTurn;
 
   if (result.gameOver) {
-    endGame(result.owners);
+    endGame();
     return;
   }
 
-  if (result.keepTurn) {
-    // Same player goes again
-    if (player === 2) scheduleAI();
-    // else wait for player click
-  } else {
-    // Switch turns
-    if (player === 1) {
-      turn.value = 2;
-      scheduleAI();
-    } else {
-      turn.value = 1;
-    }
-  }
+  if (!result.keepTurn) turn.value = player === 1 ? 2 : 1;
+  if (mode.value === "ai" && turn.value === 2) scheduleAI();
 }
 
 function scheduleAI() {
   clearTimeout(aiTimer);
   aiTimer = setTimeout(() => {
-    if (gameOver.value) return;
+    if (gameOver.value || mode.value !== "ai" || turn.value !== 2) return;
     const m = aiMove(edges.value, owners.value, undefined, undefined, rng);
     if (m >= 0) doPlace(m, 2);
   }, 420);
 }
 
-function endGame(ownersArr) {
+function endGame() {
   gameOver.value = true;
-  const playerScore = scoreOf(ownersArr, 1);
-  const aiScore     = scoreOf(ownersArr, 2);
-  if (playerScore > aiScore) {
-    emit("solved", { playerScore, aiScore });
-    stats.wins++;
-    overlay.title = "你贏了";
-    overlay.sub = `你 ${playerScore} — 電腦 ${aiScore}`;
-  } else if (aiScore > playerScore) {
-    stats.losses++;
-    overlay.title = "電腦贏了";
-    overlay.sub = `你 ${playerScore} — 電腦 ${aiScore}`;
-  } else {
-    stats.draws++;
-    overlay.title = "平局";
-    overlay.sub = `你 ${playerScore} — 電腦 ${aiScore}`;
-  }
+  const first = firstScore.value, second = secondScore.value;
+  const winner = first > second ? firstLabel.value : secondLabel.value;
+  overlay.title = first === second ? "平局" : `${winner}贏了`;
+  overlay.sub = `${firstLabel.value} ${first} — ${secondLabel.value} ${second}`;
   overlay.open = true;
-  saveStats();
+  if (mode.value === "ai") {
+    if (first > second) { stats.wins++; emit("solved", { playerScore: first, aiScore: second }); }
+    else if (second > first) stats.losses++;
+    else stats.draws++;
+    saveStats();
+  }
+}
+
+function setMode(next) {
+  if (next === mode.value) return;
+  mode.value = next;
+  restart();
 }
 
 function restart() {
@@ -119,7 +100,7 @@ function restart() {
   owners.value = new Array(16).fill(0);
   turn.value = 1;
   hovered.value = -1;
-  animBox.value = -1;
+  bonusTurn.value = false;
   gameOver.value = false;
   overlay.open = false;
 }
@@ -135,12 +116,15 @@ onMounted(() => {
   } catch(_) {}
 });
 
-watch(() => props.seed, restart);
+watch(() => props.seed, () => {
+  rng = makeRng(props.seed);
+  restart();
+});
 onBeforeUnmount(() => clearTimeout(aiTimer));
 
 // ---- computed scores ----
-const playerScore = computed(() => scoreOf(owners.value, 1));
-const aiScore     = computed(() => scoreOf(owners.value, 2));
+const firstScore = computed(() => scoreOf(owners.value, 1));
+const secondScore = computed(() => scoreOf(owners.value, 2));
 
 // ---- SVG layout ----
 // Dots at positions (c*80+40, r*80+40) in a 440×440 viewBox
@@ -162,7 +146,8 @@ const hEdges = computed(() => {
     for (let c = 0; c < 4; c++) {
       const ei = hIdx(r, c);
       h.push({
-        ei,
+        ei, horizontal: true,
+        label: `第 ${r + 1} 行第 ${c + 1} 列的橫邊`,
         x1: PAD + c * DOT_STEP,       y1: PAD + r * DOT_STEP,
         x2: PAD + (c+1) * DOT_STEP,   y2: PAD + r * DOT_STEP,
         drawn: edges.value.has(ei),
@@ -178,7 +163,8 @@ const vEdges = computed(() => {
     for (let c = 0; c < 5; c++) {
       const ei = vIdx(r, c);
       v.push({
-        ei,
+        ei, horizontal: false,
+        label: `第 ${r + 1} 行第 ${c + 1} 列的直邊`,
         x1: PAD + c * DOT_STEP,   y1: PAD + r * DOT_STEP,
         x2: PAD + c * DOT_STEP,   y2: PAD + (r+1) * DOT_STEP,
         drawn: edges.value.has(ei),
@@ -187,6 +173,8 @@ const vEdges = computed(() => {
     }
   return v;
 });
+
+const hitEdges = computed(() => [...hEdges.value, ...vEdges.value]);
 
 const boxes = computed(() => {
   const b = [];
@@ -199,18 +187,13 @@ const boxes = computed(() => {
         y: PAD + br * DOT_STEP,
         size: DOT_STEP,
         owner: owners.value[bi],
-        anim: animBox.value === bi,
       });
     }
   return b;
 });
 
-function onEdgeClick(ei) {
-  if (gameOver.value || turn.value !== 1 || edges.value.has(ei)) return;
-  placeEdge(ei);
-}
 function onEdgeEnter(ei) {
-  if (!edges.value.has(ei) && turn.value === 1 && !gameOver.value) hovered.value = ei;
+  if (!edges.value.has(ei) && humanTurn.value) hovered.value = ei;
 }
 function onEdgeLeave() { hovered.value = -1; }
 </script>
@@ -225,20 +208,21 @@ function onEdgeLeave() { hovered.value = -1; }
 
     <div class="stage">
       <div class="stage__main">
+        <BoardModeSwitch v-if="!daily" :model-value="mode" @update:model-value="setMode" />
         <div class="hud">
           <div class="chip">
-            <span class="chip__label">你</span>
-            <span class="chip__value is-accent">{{ playerScore }}</span>
+            <span class="chip__label">{{ firstLabel }}</span>
+            <span class="chip__value is-accent">{{ firstScore }}</span>
           </div>
           <div class="chip">
             <span class="chip__label">回合</span>
-            <span class="chip__value">
-              {{ gameOver ? '結束' : turn === 1 ? '你' : '電腦' }}
+            <span role="status" class="chip__value">
+              {{ gameOver ? '結束' : turn === 1 ? firstLabel : secondLabel }}{{ bonusTurn && !gameOver ? '續走' : '' }}
             </span>
           </div>
           <div class="chip">
-            <span class="chip__label">電腦</span>
-            <span class="chip__value">{{ aiScore }}</span>
+            <span class="chip__label">{{ secondLabel }}</span>
+            <span class="chip__value">{{ secondScore }}</span>
           </div>
         </div>
 
@@ -247,7 +231,7 @@ function onEdgeLeave() { hovered.value = -1; }
             class="dots-board"
             :viewBox="`0 0 ${VBOX} ${VBOX}`"
             aria-label="點格棋盤面"
-            role="img"
+            role="group"
             style="touch-action: none;"
           >
             <!-- Box fills -->
@@ -259,34 +243,26 @@ function onEdgeLeave() { hovered.value = -1; }
               :width="box.size - 2"
               :height="box.size - 2"
               :fill="box.owner === 1 ? 'rgba(255,143,163,0.32)' : box.owner === 2 ? 'rgba(120,160,255,0.28)' : 'none'"
-              :class="{ 'box-anim': box.anim }"
+              :class="{ 'box-anim': box.owner !== 0 }"
             />
 
-            <!-- Horizontal hit areas -->
+            <!-- Keep each hit target mounted after a move so keyboard focus stays on the board. -->
             <rect
-              v-for="e in hEdges"
-              :key="'hh'+e.ei"
-              :x="e.x1 + 6"
-              :y="e.y1 - 16"
-              :width="DOT_STEP - 12"
-              :height="32"
+              v-for="e in hitEdges"
+              :key="'hit'+e.ei"
+              :x="e.x1 + (e.horizontal ? 6 : -16)"
+              :y="e.y1 + (e.horizontal ? -16 : 6)"
+              :width="e.horizontal ? DOT_STEP - 12 : 32"
+              :height="e.horizontal ? 32 : DOT_STEP - 12"
               fill="transparent"
-              :style="{ cursor: (!e.drawn && turn === 1 && !gameOver) ? 'pointer' : 'default' }"
-              @click="onEdgeClick(e.ei)"
-              @mouseenter="onEdgeEnter(e.ei)"
-              @mouseleave="onEdgeLeave"
-            />
-            <!-- Vertical hit areas -->
-            <rect
-              v-for="e in vEdges"
-              :key="'vh'+e.ei"
-              :x="e.x1 - 16"
-              :y="e.y1 + 6"
-              :width="32"
-              :height="DOT_STEP - 12"
-              fill="transparent"
-              :style="{ cursor: (!e.drawn && turn === 1 && !gameOver) ? 'pointer' : 'default' }"
-              @click="onEdgeClick(e.ei)"
+              class="edge-hit"
+              role="button"
+              :aria-label="e.label + (e.drawn ? '，已畫線' : '，未畫線')"
+              :aria-disabled="e.drawn || !humanTurn"
+              :tabindex="!e.drawn && humanTurn ? 0 : -1"
+              @click="placeEdge(e.ei)"
+              @keydown.enter.prevent="placeEdge(e.ei)"
+              @keydown.space.prevent="placeEdge(e.ei)"
               @mouseenter="onEdgeEnter(e.ei)"
               @mouseleave="onEdgeLeave"
             />
@@ -339,7 +315,7 @@ function onEdgeLeave() { hovered.value = -1; }
       </div>
 
       <aside class="panel">
-        <div class="panel__group">
+        <div v-if="mode === 'ai'" class="panel__group">
           <span class="panel__legend">戰績</span>
           <div class="stats-row">
             <div class="stat-item">
@@ -360,7 +336,7 @@ function onEdgeLeave() { hovered.value = -1; }
         <div class="panel__group">
           <span class="panel__legend">玩法</span>
           <p class="hint">
-            點擊未畫線的邊來畫線。<br/>
+            點擊未畫線的邊，或用 Tab 選邊後按 Enter 或空白鍵畫線。<br/>
             畫滿方格四邊即拿下，並可再走一步。<br/>
             邊全部畫完，格子多的一方獲勝。
           </p>
@@ -370,11 +346,11 @@ function onEdgeLeave() { hovered.value = -1; }
           <span class="panel__legend">圖例</span>
           <div class="color-legend">
             <div class="color-swatch" style="background: rgba(255,143,163,0.4); border:1px solid rgba(255,143,163,0.7)"></div>
-            <span class="hint">你的格子（粉）</span>
+            <span class="hint">{{ firstLabel }}的格子（粉）</span>
           </div>
           <div class="color-legend">
             <div class="color-swatch" style="background: rgba(120,160,255,0.35); border:1px solid rgba(120,160,255,0.7)"></div>
-            <span class="hint">電腦格子（藍）</span>
+            <span class="hint">{{ secondLabel }}的格子（藍）</span>
           </div>
         </div>
       </aside>
@@ -392,6 +368,12 @@ function onEdgeLeave() { hovered.value = -1; }
   border: 1px solid var(--line);
   box-shadow: var(--shadow-2);
   touch-action: none;
+}
+
+.edge-hit[aria-disabled="false"] { cursor: pointer; }
+.edge-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .edge-line {

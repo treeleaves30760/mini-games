@@ -14,6 +14,7 @@ import {
 
 const accent = "#f2c94c";
 const SAVE_KEY = "playground.chess.stats";
+const pieceNames = { p: "兵", n: "馬", b: "象", r: "城堡", q: "后", k: "王" };
 
 const props = defineProps({
   seed: { type: [String, Number], default: null },
@@ -28,6 +29,8 @@ const lastMove = ref(null);
 const promotionPrompt = ref(null);
 const aiThinking = ref(false);
 const aiProgress = ref(null);
+const mode = ref("ai");
+const local = computed(() => mode.value === "local");
 const humanColor = ref("w");
 const difficulty = ref("normal");
 const moveLog = ref([]);
@@ -49,21 +52,30 @@ const ai = useBoardAI({
 const aiColor = computed(() => oppositeChessSide(humanColor.value));
 const boardCells = computed(() => {
   positionKey.value;
-  return getChessCells(game.value, humanColor.value);
+  return getChessCells(game.value, local.value ? "w" : humanColor.value);
 });
 
+const turn = computed(() => {
+  positionKey.value;
+  return game.value.turn();
+});
+const canPlay = computed(() => {
+  positionKey.value;
+  return !aiThinking.value && !game.value.isGameOver() && (local.value || turn.value === humanColor.value);
+});
 const legalMoves = computed(() => {
   positionKey.value;
-  if (!selectedSquare.value || game.value.turn() !== humanColor.value || aiThinking.value) return [];
-  return getChessLegalMoves(game.value, selectedSquare.value).filter((move) => move.color === humanColor.value);
+  if (!selectedSquare.value || !canPlay.value) return [];
+  return getChessLegalMoves(game.value, selectedSquare.value);
 });
 
 const legalTargetSet = computed(() => new Set(legalMoves.value.map((move) => move.to)));
-const canUndo = computed(() => positionKey.value && !aiThinking.value && game.value.history().length > 0);
+// When the computer opens, its first move alone is not a human turn to undo.
+const canUndo = computed(() => !aiThinking.value && moveLog.value.length > (!local.value && humanColor.value === "b" ? 1 : 0));
 
 const statusText = computed(() => {
   positionKey.value;
-  if (game.value.isGameOver()) return getChessStatus(game.value);
+  if (local.value || game.value.isGameOver()) return getChessStatus(game.value);
   if (aiThinking.value) return "AI 思考中";
   if (game.value.turn() !== humanColor.value) return "等待 AI";
   return game.value.isCheck() ? "你被將軍，請解危" : "輪到你走";
@@ -92,6 +104,12 @@ watch(
   }
 );
 
+watch(mode, restart, { flush: "sync" });
+
+function colorName(color) {
+  return color === "w" ? "白方" : "黑方";
+}
+
 function syncPosition() {
   positionKey.value = game.value.fen();
 }
@@ -113,13 +131,12 @@ function isLastMove(square) {
 }
 
 function cellAria(cell) {
-  const piece = cell.piece ? `${cell.piece.color === "w" ? "白" : "黑"}${cell.piece.type}` : "空格";
-  return `${cell.square}: ${piece}`;
+  const piece = cell.piece ? `${colorName(cell.piece.color)}${pieceNames[cell.piece.type]}` : "空格";
+  return `${cell.square}: ${piece}${isLegalTarget(cell.square) ? "，可落子" : ""}`;
 }
 
 function selectCell(cell) {
-  if (aiThinking.value || game.value.isGameOver() || promotionPrompt.value) return;
-  if (game.value.turn() !== humanColor.value) return;
+  if (!canPlay.value || promotionPrompt.value) return;
 
   if (selectedSquare.value && isLegalTarget(cell.square)) {
     const moves = legalMoves.value.filter((move) => move.to === cell.square);
@@ -131,7 +148,7 @@ function selectCell(cell) {
     return;
   }
 
-  if (cell.piece?.color === humanColor.value) {
+  if (cell.piece?.color === turn.value) {
     selectedSquare.value = cell.square;
     return;
   }
@@ -143,7 +160,7 @@ function applyHumanMove(move, promotion) {
   selectedSquare.value = null;
   promotionPrompt.value = null;
   lastMove.value = { from: applied.from, to: applied.to };
-  moveLog.value = [...moveLog.value, `你 ${applied.san}`].slice(-8);
+  moveLog.value.push(`${local.value ? colorName(applied.color) : "你"} ${applied.san}`);
   syncPosition();
   if (!resolveGame()) triggerAI();
 }
@@ -154,7 +171,7 @@ function choosePromotion(piece) {
 }
 
 function triggerAI() {
-  if (game.value.isGameOver() || game.value.turn() !== aiColor.value) return;
+  if (local.value || game.value.isGameOver() || game.value.turn() !== aiColor.value) return;
   aiThinking.value = true;
   aiProgress.value = null;
   const started = Date.now();
@@ -188,7 +205,7 @@ function applyAIMove(aiMove) {
       promotion: aiMove.promotion || "q",
     });
     lastMove.value = { from: applied.from, to: applied.to };
-    moveLog.value = [...moveLog.value, `AI ${applied.san}`].slice(-8);
+    moveLog.value.push(`AI ${applied.san}`);
     syncPosition();
   }
   aiThinking.value = false;
@@ -206,22 +223,22 @@ function resolveGame() {
   const status = getChessStatus(game.value);
   if (game.value.isCheckmate()) {
     const winner = oppositeChessSide(game.value.turn());
-    if (winner === humanColor.value) {
+    if (local.value) {
+      overlay.title = `${colorName(winner)}獲勝`;
+    } else if (winner === humanColor.value) {
       stats.wins++;
       emit("solved", {});
       overlay.title = "你將死 AI";
-      overlay.sub = status;
     } else {
       stats.losses++;
       overlay.title = "AI 將死你";
-      overlay.sub = status;
     }
   } else {
-    stats.draws++;
+    if (!local.value) stats.draws++;
     overlay.title = "和棋";
-    overlay.sub = status;
   }
-  saveStats();
+  overlay.sub = status;
+  if (!local.value) saveStats();
   overlay.open = true;
   return true;
 }
@@ -237,7 +254,7 @@ function restart() {
   aiThinking.value = false;
   overlay.open = false;
   syncPosition();
-  nextTick(triggerAI);
+  triggerAI();
 }
 
 function setSide(side) {
@@ -259,12 +276,13 @@ function undoMove() {
   if (!canUndo.value) return;
   game.value.undo();
   moveLog.value = moveLog.value.slice(0, -1);
-  if (game.value.history().length > 0 && game.value.turn() !== humanColor.value) {
+  if (!local.value && moveLog.value.length && game.value.turn() !== humanColor.value) {
     game.value.undo();
     moveLog.value = moveLog.value.slice(0, -1);
   }
   selectedSquare.value = null;
-  lastMove.value = null;
+  lastMove.value = game.value.history({ verbose: true }).at(-1) ?? null;
+  promotionPrompt.value = null;
   overlay.open = false;
   syncPosition();
 }
@@ -303,15 +321,15 @@ onBeforeUnmount(() => {
     <div class="stage chess-stage">
       <div class="stage__main">
         <div class="hud">
-          <div class="chip">
+          <div v-if="!local" class="chip">
             <span class="chip__label">你</span>
             <span class="chip__value is-accent">{{ humanColor === 'w' ? '白' : '黑' }}</span>
           </div>
           <div class="chip">
             <span class="chip__label">狀態</span>
-            <span class="chip__value chip__value--text">{{ statusText }}</span>
+            <span class="chip__value chip__value--text" role="status">{{ statusText }}</span>
           </div>
-          <div class="chip">
+          <div v-if="!local" class="chip">
             <span class="chip__label">AI</span>
             <span class="chip__value">{{ activeLevel.label }}</span>
           </div>
@@ -331,7 +349,8 @@ onBeforeUnmount(() => {
                 'is-last': isLastMove(cell.square),
               }"
               :aria-label="cellAria(cell)"
-              :disabled="aiThinking || game.isGameOver() || game.turn() !== humanColor"
+              :aria-pressed="isSelected(cell.square)"
+              :disabled="!canPlay || !!promotionPrompt"
               @click="selectCell(cell)"
             >
               <span v-if="cell.piece" class="chess-piece" :class="`piece-${cell.piece.color}`">
@@ -343,16 +362,17 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div class="promotion-pop" v-if="promotionPrompt">
-            <div class="promotion-pop__title">選擇升變</div>
+          <div class="promotion-pop" v-if="promotionPrompt" role="group" aria-label="選擇升變">
+            <div class="promotion-pop__title">{{ colorName(turn) }}選擇升變</div>
             <div class="promotion-pop__choices">
               <button
                 v-for="piece in ['q', 'r', 'b', 'n']"
                 :key="piece"
                 class="promotion-choice"
+                :aria-label="`升變為${pieceNames[piece]}`"
                 @click="choosePromotion(piece)"
               >
-                {{ CHESS_PIECES[humanColor][piece] }}
+                {{ CHESS_PIECES[turn][piece] }}
               </button>
             </div>
           </div>
@@ -371,7 +391,9 @@ onBeforeUnmount(() => {
       </div>
 
       <aside class="panel">
-        <div class="panel__group">
+        <BoardModeSwitch v-if="!daily" v-model="mode" />
+        <p v-if="local" class="hint">白方先行。兩人在同一棋盤輪流選棋子，再點選落點。</p>
+        <div v-if="!local" class="panel__group">
           <span class="panel__legend">執棋</span>
           <div class="seg">
             <button :aria-pressed="humanColor === 'w'" @click="setSide('w')">白方</button>
@@ -379,7 +401,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="panel__group">
+        <div v-if="!local" class="panel__group">
           <span class="panel__legend">電腦強度</span>
           <div class="levels">
             <button
@@ -397,7 +419,7 @@ onBeforeUnmount(() => {
           <p class="search-line" v-if="searchText">{{ searchText }}</p>
         </div>
 
-        <div class="panel__group">
+        <div v-if="!local" class="panel__group">
           <span class="panel__legend">戰績</span>
           <p class="hint">勝 {{ stats.wins }} ／ 和 {{ stats.draws }} ／ 負 {{ stats.losses }}</p>
         </div>
@@ -405,7 +427,7 @@ onBeforeUnmount(() => {
         <div class="panel__group" v-if="moveLog.length">
           <span class="panel__legend">最近棋步</span>
           <ol class="move-list">
-            <li v-for="(move, index) in moveLog" :key="`${move}-${index}`">{{ move }}</li>
+            <li v-for="(move, index) in moveLog.slice(-8)" :key="`${move}-${index}`">{{ move }}</li>
           </ol>
         </div>
       </aside>
@@ -444,6 +466,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   border: 0;
   cursor: pointer;
+  touch-action: manipulation;
   transition: filter var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .chess-cell:disabled {

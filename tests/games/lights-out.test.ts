@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   applyPress,
+  chaseSolution,
   pressCell,
   isWon,
   generateBoard,
@@ -640,6 +641,29 @@ describe("Daily Challenge seeds", () => {
 // ---------------------------------------------------------------------------
 // generateBoard — determinism
 // ---------------------------------------------------------------------------
+
+describe('row-chase hints', () => {
+  it('distinguishes a finished board from an unreachable one', () => {
+    expect(chaseSolution(allOff(5), 5)).toEqual([]);
+    const unreachable = allOff(5);
+    unreachable[0] = 1;
+    expect(chaseSolution(unreachable, 5)).toBeNull();
+  });
+
+  it('following one hint at a time still wins after an arbitrary extra move', () => {
+    for (const size of UI_SIZES) {
+      for (let seed = 0; seed < 25; seed++) {
+        const { board } = generateBoardFromSeed(size, seed);
+        applyPress(board, seed % size, 0, size);
+        for (let step = 0; step < size * size && !isWon(board); step++) {
+          const [r, c] = chaseSolution(board, size)![0]!;
+          applyPress(board, r, c, size);
+        }
+        expect(isWon(board)).toBe(true);
+      }
+    }
+  });
+});
 
 describe("generateBoard — determinism with seeded RNG", () => {
   it("same seed produces identical boards", () => {

@@ -23,7 +23,6 @@ const winner = ref(EMPTY);       // EMPTY / X / O
 const isDraw = ref(false);
 const aiThinking = ref(false);
 
-// mode: "ai" = vs computer, "2p" = two players
 const mode = ref("ai");
 // difficulty: "easy" = random, "hard" = minimax
 const difficulty = ref("hard");
@@ -36,6 +35,7 @@ const overlay = reactive({ open: false, title: "", sub: "" });
 
 // rng (re-created on seed change, used for AI randomness)
 let rng = makeRng(props.seed);
+let aiTimer = null;
 
 // ---- seed watch ----
 watch(() => props.seed, () => {
@@ -103,7 +103,8 @@ function placeMove(idx) {
 function triggerAI(b) {
   aiThinking.value = true;
   // small delay for feel
-  setTimeout(() => {
+  aiTimer = setTimeout(() => {
+    if (mode.value !== "ai" || currentTurn.value !== O || gameOver.value) return;
     const move = getBestMove(b, difficulty.value, rng);
     if (move === undefined || move === null) { aiThinking.value = false; return; }
     const nb = [...b];
@@ -116,7 +117,16 @@ function triggerAI(b) {
   }, 280);
 }
 
+function setMode(next) {
+  if (next === mode.value) return;
+  mode.value = next;
+  resetGame();
+}
+
+onBeforeUnmount(() => clearTimeout(aiTimer));
+
 function resetGame() {
+  clearTimeout(aiTimer);
   board.value = Array(9).fill(EMPTY);
   currentTurn.value = X;
   gameOver.value = false;
@@ -186,8 +196,8 @@ const statusText = computed(() => {
 
     <div class="stage">
       <div class="stage__main">
-        <!-- HUD -->
-        <div class="hud">
+        <BoardModeSwitch v-if="!daily" :model-value="mode" @update:model-value="setMode" />
+        <div v-if="mode === 'ai'" class="hud">
           <div class="chip">
             <span class="chip__label">勝</span>
             <span class="chip__value is-accent">{{ tally.win }}</span>
@@ -203,7 +213,7 @@ const statusText = computed(() => {
         </div>
 
         <!-- Status -->
-        <p class="status-text" :class="{ 'is-thinking': aiThinking }">{{ statusText }}</p>
+        <p role="status" class="status-text" :class="{ 'is-thinking': aiThinking }">{{ statusText }}</p>
 
         <!-- Board -->
         <div class="board-wrap">
@@ -235,22 +245,6 @@ const statusText = computed(() => {
 
       <!-- Side Panel -->
       <aside class="panel">
-        <div v-if="!daily" class="panel__group">
-          <span class="panel__legend">模式</span>
-          <div class="seg">
-            <button
-              :aria-pressed="mode === 'ai'"
-              :class="{ 'is-active': mode === 'ai' }"
-              @click="mode = 'ai'; resetGame()"
-            >對電腦</button>
-            <button
-              :aria-pressed="mode === '2p'"
-              :class="{ 'is-active': mode === '2p' }"
-              @click="mode = '2p'; resetGame()"
-            >雙人</button>
-          </div>
-        </div>
-
         <div v-if="mode === 'ai'" class="panel__group">
           <span class="panel__legend">難度</span>
           <div class="seg">
@@ -271,11 +265,11 @@ const statusText = computed(() => {
           <span class="panel__legend">玩法</span>
           <p class="hint">
             3×3 棋盤，率先連成一線（橫、直、斜）的一方獲勝。<br />
-            你執 <strong>✕</strong>，電腦執 <strong>◯</strong>。
+            {{ mode === 'ai' ? '你執 ✕，電腦執 ◯。' : '✕ 先手，雙方輪流落子。' }}
           </p>
         </div>
 
-        <div class="panel__group">
+        <div v-if="mode === 'ai'" class="panel__group">
           <span class="panel__legend">戰績</span>
           <p class="hint">勝 {{ tally.win }} ／ 和 {{ tally.draw }} ／ 負 {{ tally.loss }}</p>
         </div>

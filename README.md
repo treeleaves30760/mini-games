@@ -4,17 +4,23 @@ A collection of browser mini-games in Traditional Chinese, built with **Vue 3 + 
 
 Live: https://treeleaves30760.github.io/mini-games/
 
-**50 games** plus a **Daily Challenge**, grouped on the home page:
+**52 games** plus a **Daily Challenge**, grouped on the home page:
 
 | Group | Games |
 | --- | --- |
-| 邏輯 Logic | Sudoku, Minesweeper, Nonogram, Lights Out, Flood It, Binario, One Line, Shikaku, Arrow Out, Pipes, Hashi, Light Up, Tents, Flow, Rush Hour, Water Sort, Skyscrapers, Rullo, Untangle |
-| 棋類 Board (vs computer) | Gomoku (with Renju forbidden moves), Reversi, Chess, Shogi, Tic-Tac-Toe, Dots & Boxes |
+| 邏輯 Logic | Sudoku, Minesweeper, Nonogram, Lights Out, Cross Flip (交叉翻燈), Quarter Turn (四格旋盤), Flood It, Binario, One Line, Shikaku, Arrow Out, Pipes, Hashi, Light Up, Tents, Flow, Rush Hour, Water Sort, Skyscrapers, Rullo, Untangle |
+| 棋類 Board (local two-player or vs computer) | Gomoku (with Renju forbidden moves), Reversi, Chess, Shogi, Tic-Tac-Toe, Dots & Boxes |
 | 數學 Math | 2048, 15 Puzzle, Make 24, Mastermind, KenKen, Equation Maze, Fraction Balance, Prime Hunter, Countdown Numbers, Function Runner |
 | 文字 Word | Word Guess (5–8 letters, with meanings), Japanese Word Guess (hiragana, with meanings, examples and speech), Word Search |
 | 記憶 Memory | Memory, Simon |
 | 街機 Arcade | Snake, Tetris, Breakout, Match 3, Whack-a-Mole |
 | 經典 Classic | Klotski, Tower of Hanoi, Sokoban, Maze, 3D Maze (Three.js) |
+
+### Puzzle guides and shared-device play
+
+- Like 關燈? The two links beside its board lead to **交叉翻燈** (flip a whole row and column) and **四格旋盤** (rotate four number tiles together). Both puzzles start from a solved board scrambled by legal, reversible moves. Tests replay solutions through the actual move rules, rather than assuming a random arrangement is reachable. A solution need not be unique.
+- Open **說明** at the upper right of any game for its rules and a spoiler-free starting strategy. In regular Lights Out you can also request the next press for the **current** board: the solver tries the first row and chases remaining lights downward. Daily play keeps the strategy but does not reveal this move.
+- All six games under **棋類** have a **同機雙人** setting: share one phone or computer and follow the side-to-move indicator. Switching modes starts a new match. Computer play remains available; local results do not count toward AI records. Competitive and score games do not have a fixed puzzle solution.
 
 ### Daily Challenge
 
@@ -120,7 +126,8 @@ Components are registered without a directory prefix (`components: [{ path: '~/c
    - Keep the panel to controls, rules and keys. No tips, trivia or tech notes.
 3. Add a page under `app/pages/games/` with `definePageMeta({ layout: false })`, a `useHead` title, and the component.
 4. Add one entry to `GAMES` in `app/composables/useGames.ts`: `id`, `title`, `titleEn`, a `desc` of at most about ten characters, `accent`, `category` (one of `CATEGORIES`), `to`, and an inline SVG `icon` that uses `var(--accent)`. The home page picks it up.
-5. To make it daily-ready: accept `seed` / `daily` props, build the puzzle with `makeRng(props.seed)`, regenerate in `watch(() => props.seed, …)`, emit `solved` on a win, hide difficulty controls when `daily` is true, then add its id to `DAILY_ROTATION` in `app/composables/useDaily.ts` and its component to `COMPONENTS` in `app/pages/daily.vue`.
+5. Add a short Traditional Chinese `rules` and `strategy` entry keyed by its registry id in `app/utils/gameGuides.ts`. `GameTopbar` uses the same guide on the game route and in the daily challenge.
+6. To make it daily-ready: accept `seed` / `daily` props, build the puzzle with `makeRng(props.seed)`, regenerate in `watch(() => props.seed, …)`, emit `solved` on a win, hide difficulty controls when `daily` is true, then add its id to `DAILY_ROTATION` in `app/composables/useDaily.ts` and its component to `COMPONENTS` in `app/pages/daily.vue`.
 
 For a Three.js game see `Maze3DGame.vue`: import Three inside `onMounted` (`await import('three')`) and release the renderer in `onBeforeUnmount`. For a packaged WebGL / pygbag build, drop it under `public/embeds/<game>/`, embed it with an `<iframe>` inside the game shell, and register it with `type: "iframe"`.
 

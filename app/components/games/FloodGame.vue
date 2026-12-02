@@ -43,14 +43,18 @@ const lost = ref(false);
 const bestMoves = ref(null);
 const overlay = reactive({ open: false, title: "", sub: "" });
 
-let rng = makeRng(props.seed);
+let startBoard = [];
 
 // ---- board generation ----
 function generate() {
-  rng = makeRng(props.seed);
-  const puzzle = generatePuzzle(gridSize.value, rng);
-  board.value = puzzle.board;
+  const puzzle = generatePuzzle(gridSize.value, makeRng(props.seed));
+  startBoard = puzzle.board;
   moveLimit.value = puzzle.limit;
+  retry();
+}
+
+function retry() {
+  board.value = startBoard.slice();
   moves.value = 0;
   won.value = false;
   lost.value = false;
@@ -98,14 +102,6 @@ function checkResult() {
   }
 }
 
-function retry() {
-  generate();
-}
-
-function newPuzzle() {
-  generate();
-}
-
 // ---- persistence ----
 function saveBest() {
   try { localStorage.setItem(SAVE_KEY, String(bestMoves.value)); } catch (_) {}
@@ -129,7 +125,7 @@ const regionSet = computed(() => {
     <GameTopbar title="色彩擴散" title-en="Flood It">
       <template #actions>
         <button class="btn btn--accent" @click="retry">重來</button>
-        <button v-if="!props.daily" class="btn" @click="newPuzzle">新局</button>
+        <button v-if="!props.daily" class="btn" @click="generate">新局</button>
       </template>
     </GameTopbar>
 
@@ -172,7 +168,7 @@ const regionSet = computed(() => {
               <h2 class="overlay__title">{{ overlay.title }}</h2>
               <p class="overlay__sub">{{ overlay.sub }}</p>
               <div class="overlay__actions">
-                <button v-if="!props.daily || lost" class="btn btn--accent" @click="retry">
+                <button v-if="!props.daily || lost" class="btn btn--accent" @click="lost ? retry() : generate()">
                   {{ lost ? "再試一次" : "再玩一次" }}
                 </button>
                 <button v-if="won && props.daily" class="btn" disabled>完成</button>

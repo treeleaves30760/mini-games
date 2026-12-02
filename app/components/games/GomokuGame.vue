@@ -1,8 +1,5 @@
 <script setup>
-/* 五子棋 Gomoku — 15×15, Player black vs AI white.
-   Heuristic AI: scores every candidate cell in 4 directions,
-   attacks and defends, blocks 4s and open-3s.
-   Win = 5+ in a row; winning stones highlighted. Undo (悔棋) + restart. */
+/* 五子棋 Gomoku — black starts; white is either the AI or the second player. */
 
 // ---- pure game logic (unit-tested in app/games/gomoku.ts) ----
 import {
@@ -15,7 +12,6 @@ import {
   findWin,
   analyzeBlack,
   computeForbiddenPoints,
-  getCandidates,
   getAIMove,
 } from "~/games/gomoku";
 
@@ -29,6 +25,7 @@ const props = defineProps({
 const emit = defineEmits(["solved"]);
 
 // ---- state ----
+const mode = ref("ai");
 const board = ref(makeBoard());
 const history = ref([]);
 const currentTurn = ref(BLACK);
@@ -47,7 +44,7 @@ const tally = reactive({ win: 0, draw: 0, loss: 0 });
 const overlay = reactive({ open: false, title: "", sub: "" });
 
 let rng = makeRng(props.seed);
-let reducedMotion = false;
+let aiTimer = null;
 let forbiddenTimer = null;
 
 watch(() => props.seed, () => {
@@ -62,20 +59,23 @@ function resolveGame(b) {
     winStones.value = win.cells;
     winner.value = win.winner;
     gameOver.value = true;
-    if (win.winner === BLACK) {
-      tally.win++; saveTally();
-      emit("solved", {});
-      overlay.title = "你贏了"; overlay.sub = "黑棋五子連線。";
+    const blackWon = win.winner === BLACK;
+    const side = blackWon ? "黑棋" : "白棋";
+    if (mode.value === "ai") {
+      if (blackWon) { tally.win++; emit("solved", {}); }
+      else tally.loss++;
+      saveTally();
+      overlay.title = blackWon ? "你贏了" : "電腦贏了";
     } else {
-      tally.loss++; saveTally();
-      overlay.title = "電腦贏了"; overlay.sub = "白棋五子連線。";
+      overlay.title = `${side}獲勝`;
     }
+    overlay.sub = `${side}五子連線。`;
     overlay.open = true;
     return true;
   }
   if (isBoardFull(b)) {
     isDraw.value = true; gameOver.value = true;
-    tally.draw++; saveTally();
+    if (mode.value === "ai") { tally.draw++; saveTally(); }
     overlay.title = "平局"; overlay.sub = "棋盤填滿，不分勝負。";
     overlay.open = true;
     return true;
@@ -86,32 +86,31 @@ function resolveGame(b) {
 function placeStone(r, c) {
   if (gameOver.value || aiThinking.value) return;
   if (board.value[r][c] !== EMPTY) return;
-  if (currentTurn.value !== BLACK) return;
-
-  if (renjuRule.value) {
-    const test = board.value.map(row => [...row]);
-    test[r][c] = BLACK;
-    const verdict = analyzeBlack(test, r, c);
+  const color = currentTurn.value;
+  if (mode.value === "ai" && color !== BLACK) return;
+  const nb = board.value.map(row => [...row]);
+  nb[r][c] = color;
+  if (color === BLACK && renjuRule.value) {
+    const verdict = analyzeBlack(nb, r, c);
     if (verdict.result === "forbidden") {
       flashForbidden(r, c, verdict.reason);
       return;
     }
   }
 
-  const nb = board.value.map(row => [...row]);
-  nb[r][c] = BLACK;
-  history.value = [...history.value, { r, c, color: BLACK }];
+  history.value = [...history.value, { r, c, color }];
   board.value = nb;
 
   if (!resolveGame(nb)) {
-    currentTurn.value = WHITE;
-    triggerAI(nb);
+    currentTurn.value = color === BLACK ? WHITE : BLACK;
+    if (mode.value === "ai") triggerAI(nb);
   }
 }
 
 function triggerAI(b) {
   aiThinking.value = true;
-  setTimeout(() => {
+  aiTimer = setTimeout(() => {
+    if (mode.value !== "ai" || currentTurn.value !== WHITE || gameOver.value) return;
     const move = getAIMove(b, rng);
     if (!move) { aiThinking.value = false; return; }
     const nb = b.map(row => [...row]);
@@ -130,15 +129,15 @@ function undoMove() {
   if (history.value.length === 0) return;
   const hist = [...history.value];
   const nb = board.value.map(row => [...row]);
-  let undone = 0;
-  while (undone < 2 && hist.length > 0) {
-    const last = hist.pop();
+  // Local: restore the last mover. Against AI: rewind to the last human turn.
+  let last;
+  do {
+    last = hist.pop();
     nb[last.r][last.c] = EMPTY;
-    undone++;
-  }
+  } while (mode.value === "ai" && last.color === WHITE && hist.length);
   history.value = hist;
   board.value = nb;
-  currentTurn.value = BLACK;
+  currentTurn.value = last.color;
   gameOver.value = false;
   isDraw.value = false;
   winStones.value = [];
@@ -146,7 +145,22 @@ function undoMove() {
   overlay.open = false;
 }
 
+function setMode(next) {
+  if (next === mode.value) return;
+  mode.value = next;
+  resetGame();
+}
+
+function cancelTimers() {
+  clearTimeout(aiTimer);
+  clearTimeout(forbiddenTimer);
+}
+onBeforeUnmount(cancelTimers);
+
 function resetGame() {
+  cancelTimers();
+  forbiddenFlash.value = null;
+  forbiddenMsg.value = "";
   board.value = makeBoard();
   history.value = [];
   currentTurn.value = BLACK;
@@ -198,7 +212,6 @@ onMounted(() => {
       tally.loss = saved.loss || 0;
     }
   } catch (_) {}
-  reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   rng = makeRng(props.seed);
 });
 
@@ -239,7 +252,7 @@ const statusText = computed(() => {
     return winner.value === BLACK ? "黑棋獲勝" : "白棋獲勝";
   }
   if (aiThinking.value) return "電腦思考中…";
-  return "黑棋落子";
+  return currentTurn.value === BLACK ? "黑棋落子" : "白棋落子";
 });
 </script>
 
@@ -258,8 +271,8 @@ const statusText = computed(() => {
 
     <div class="stage">
       <div class="stage__main">
-        <!-- HUD -->
-        <div class="hud">
+        <BoardModeSwitch v-if="!daily" :model-value="mode" @update:model-value="setMode" />
+        <div v-if="mode === 'ai'" class="hud">
           <div class="chip">
             <span class="chip__label">勝</span>
             <span class="chip__value is-accent">{{ tally.win }}</span>
@@ -274,7 +287,7 @@ const statusText = computed(() => {
           </div>
         </div>
 
-        <p class="status-text" :class="{ 'is-thinking': aiThinking }">{{ statusText }}</p>
+        <p role="status" class="status-text" :class="{ 'is-thinking': aiThinking }">{{ statusText }}</p>
 
         <!-- Board -->
         <div class="board-wrap">
@@ -320,11 +333,11 @@ const statusText = computed(() => {
                 'is-forbidden-flash': forbiddenFlash && forbiddenFlash.r === cell.r && forbiddenFlash.c === cell.c,
               }"
               :style="{
-                left: `calc(${cell.c * CELL_FRAC}% - var(--stone-half))`,
-                top: `calc(${cell.r * CELL_FRAC}% - var(--stone-half))`,
+                left: `${cell.c * 100 / SIZE}%`,
+                top: `${cell.r * 100 / SIZE}%`,
               }"
               :aria-label="cellAriaLabel(cell.r, cell.c) + (isForbidden(cell.r, cell.c) ? '（禁手）' : '')"
-              :disabled="cellState(cell.r, cell.c) !== EMPTY || gameOver || aiThinking || currentTurn !== BLACK || isForbidden(cell.r, cell.c)"
+              :disabled="cellState(cell.r, cell.c) !== EMPTY || gameOver || aiThinking || isForbidden(cell.r, cell.c)"
               @click="placeStone(cell.r, cell.c)"
             >
               <span v-if="isForbidden(cell.r, cell.c)" class="gomoku-x" aria-hidden="true">✕</span>
@@ -349,7 +362,7 @@ const statusText = computed(() => {
         <div class="panel__group">
           <span class="panel__legend">玩法</span>
           <p class="hint">
-            15×15 棋盤，你執黑，電腦執白。<br />
+            15×15 棋盤，{{ mode === 'ai' ? '你執黑，電腦執白' : '雙方輪流落子，黑棋先手' }}。<br />
             率先連成五子（橫、直、斜）者獲勝。<br />
             點擊交叉點落子。
           </p>
@@ -373,7 +386,7 @@ const statusText = computed(() => {
           </p>
         </div>
 
-        <div class="panel__group">
+        <div v-if="mode === 'ai'" class="panel__group">
           <span class="panel__legend">戰績</span>
           <p class="hint">勝 {{ tally.win }} ／ 和 {{ tally.draw }} ／ 負 {{ tally.loss }}</p>
         </div>
@@ -394,8 +407,9 @@ const statusText = computed(() => {
 
 .gomoku-board {
   position: relative;
-  width: min(92vw, 70vh, 560px);
-  height: min(92vw, 70vh, 560px);
+  --board-size: min(calc(100vw - 2rem), 70vh, 560px);
+  width: var(--board-size);
+  height: var(--board-size);
   border-radius: var(--r-lg);
   background:
     radial-gradient(ellipse at 30% 20%, color-mix(in oklab, var(--accent) 14%, transparent) 0%, transparent 55%),
@@ -404,18 +418,15 @@ const statusText = computed(() => {
   box-shadow: var(--shadow-2), inset 0 0 50px rgba(0,0,0,0.4);
   touch-action: none;
   overflow: hidden;
-  /* Stone sizing: button covers the intersection area.
-     board/(SIZE+2) keeps adjacent buttons non-overlapping while leaving a
-     small gap; visual stone ::after is 88% of button, centred. */
-  --stone-size: calc(min(92vw, 70vh, 560px) / 17);
-  --stone-half: calc(var(--stone-size) / 2);
+  /* One full tap target per intersection, including the four corners. */
+  --stone-size: calc(var(--board-size) / 15);
 }
 
 .gomoku-grid {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: calc(50% / 15);
+  width: calc(100% - 100% / 15);
+  height: calc(100% - 100% / 15);
   pointer-events: none;
   overflow: visible;
 }
@@ -431,8 +442,8 @@ const statusText = computed(() => {
 /* Each intersection is a positioned button */
 .gomoku-cell {
   position: absolute;
-  width: var(--stone-size);
-  height: var(--stone-size);
+  width: calc(100% / 15);
+  height: calc(100% / 15);
   border-radius: 50%;
   background: transparent;
   border: none;

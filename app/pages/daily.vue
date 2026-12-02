@@ -80,6 +80,7 @@ const todayGame = ref(null);
 /* Provided to <GameTopbar> inside the game so the bar can show the date,
    streak and share button. */
 const status = reactive({
+  game: todayGame,
   seed: "",
   dateLabel: "",
   streak: 0,

@@ -5,6 +5,7 @@
 // Pure game logic (framework-free, unit-tested in app/games/lights-out.ts)
 // Aliased to avoid name collisions with local functions of the same name.
 import {
+  chaseSolution,
   applyPress as _applyPress,
   generateBoardFromSeed as _generateBoardFromSeed,
   isWon as _isWon,
@@ -25,6 +26,10 @@ const size = computed(() => SIZES[sizeIdx.value]);
 // Board state: array of 0/1 (off/on)
 const board = ref([]);
 const moves = ref(0);
+const hint = ref(null);
+function revealHint() {
+  hint.value = chaseSolution(board.value, size.value)?.[0] ?? null;
+}
 const gameState = ref("playing"); // playing | won
 const scrambleMoves = ref(0); // how many presses used in scramble
 
@@ -52,6 +57,7 @@ function generateBoard() {
 
 function initGame() {
   stopTimer();
+  hint.value = null;
   board.value = generateBoard();
   moves.value = 0;
   gameState.value = "playing";
@@ -65,6 +71,7 @@ function pressCell(r, c) {
   const b = [...board.value];
   _applyPress(b, r, c, N);
   board.value = b;
+  hint.value = null;
   moves.value++;
   checkWin();
 }
@@ -97,6 +104,12 @@ onBeforeUnmount(() => { stopTimer(); });
     <GameTopbar title="關燈" title-en="Lights Out">
       <template #actions>
         <button class="btn btn--accent" @click="initGame">{{ daily ? "重來" : "重新打亂" }}</button>
+      </template>
+      <template v-if="!daily && gameState === 'playing'" #guide>
+        <div class="panel__group">
+          <button class="btn" @click="revealHint">提示目前盤面的下一步</button>
+          <p v-if="hint" class="hint" role="status">試按第 {{ hint[0] + 1 }} 排、左起第 {{ hint[1] + 1 }} 格。關閉說明就能看到標記。</p>
+        </div>
       </template>
     </GameTopbar>
 
@@ -134,6 +147,7 @@ onBeforeUnmount(() => { stopTimer(); });
               @click="onCellClick(Math.floor(i / size), i % size)"
             >
               <span class="lo-inner"></span>
+              <span v-if="hint && i === hint[0] * size + hint[1]" class="lo-hint" aria-hidden="true">◎</span>
             </button>
           </div>
 
@@ -176,6 +190,11 @@ onBeforeUnmount(() => { stopTimer(); });
             點擊任一格，該格及其上下左右相鄰格的燈會切換亮暗。<br />
             目標是把所有燈都關掉。
           </p>
+        </div>
+        <div v-if="!daily" class="panel__group">
+          <span class="panel__legend">喜歡關燈？接著試試</span>
+          <NuxtLink class="btn" to="/games/cross-flip">交叉翻燈 · 整排一起翻</NuxtLink>
+          <NuxtLink class="btn" to="/games/quarter-turn">四格旋盤 · 一次轉四格</NuxtLink>
         </div>
       </aside>
     </div>
@@ -224,6 +243,9 @@ onBeforeUnmount(() => { stopTimer(); });
   border-radius: inherit;
   transition: opacity var(--dur-fast) var(--ease);
 }
+
+.lo-hint { position: relative; font-weight: bold; font-size: 1.3rem; }
+.lo-cell.is-on .lo-hint { color: var(--accent-ink); }
 
 /* OFF state */
 .lo-cell.is-off {

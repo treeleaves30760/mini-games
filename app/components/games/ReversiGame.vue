@@ -1,11 +1,11 @@
 <script setup>
-/* 黑白棋 Reversi (Othello) — 8×8, Player=BLACK, AI=WHITE.
+/* 黑白棋 Reversi (Othello) — 8×8; black starts.
    Legal-move dots, flip animations, positional heuristic AI (1-ply). */
 
 // ---- pure game logic (unit-tested in app/games/reversi.ts) ----
 import {
-  EMPTY, BLACK, WHITE,
-  initBoard, getLegal, applyMove, countDiscs, aiMove, isGameOver,
+  BLACK, WHITE,
+  initBoard, getLegal, applyMove, countDiscs, aiMove,
 } from "~/games/reversi";
 
 const accent = "#57cc99";
@@ -18,120 +18,86 @@ const props = defineProps({
 const emit = defineEmits(["solved"]);
 
 // ---- reactive state ----
-const board      = ref([]);  // flat 64
+const mode       = ref("ai");
+const board      = ref(initBoard());  // flat 64
 const turn       = ref(BLACK);
-const legalMoves = ref([]);
+const legalMoves = computed(() => getLegal(board.value, turn.value));
+const passed     = ref(null);
 const animating  = ref(false);
 const flipCells  = ref(new Set());
 const gameOver   = ref(false);
-const winner     = ref(0);
+const humanTurn  = computed(() => !animating.value && !gameOver.value && (mode.value === "local" || turn.value === BLACK));
 const overlay    = reactive({ open: false, title: "", sub: "" });
 const stats      = reactive({ wins: 0, losses: 0, draws: 0 });
 
 // ---- rng (used for tie-break in AI; board start position is fixed) ----
-const rng = makeRng(props.seed);
+let rng = makeRng(props.seed);
+let timer = null; // either the flip animation or the pending AI move
 
 // ---- game flow ----
-function computeLegal() {
-  legalMoves.value = getLegal(board.value, turn.value);
+function playerPlace(pos) {
+  if (humanTurn.value && legalMoves.value.includes(pos)) doPlace(pos);
 }
 
-function checkGameOver(b) {
-  return isGameOver(b);
-}
-
-async function playerPlace(pos) {
-  if (animating.value || gameOver.value || turn.value !== BLACK) return;
-  if (!legalMoves.value.includes(pos)) return;
-
-  await doPlace(pos, BLACK);
-
-  // Check if game over
-  if (checkGameOver(board.value)) { endGame(); return; }
-
-  // White's turn
-  const whiteMoves = getLegal(board.value, WHITE);
-  if (!whiteMoves.length) {
-    // white passes
-    turn.value = BLACK;
-    computeLegal();
-    return;
-  }
-  turn.value = WHITE;
-  computeLegal();
-
-  // AI move after short delay
-  setTimeout(async () => {
-    const m = aiMove(board.value, rng);
-    if (m >= 0) await doPlace(m, WHITE);
-
-    if (checkGameOver(board.value)) { endGame(); return; }
-
-    const blackMoves = getLegal(board.value, BLACK);
-    if (!blackMoves.length) {
-      // black passes, AI moves again
-      turn.value = WHITE;
-      computeLegal();
-      setTimeout(async () => {
-        const m2 = aiMove(board.value, rng);
-        if (m2 >= 0) await doPlace(m2, WHITE);
-        if (checkGameOver(board.value)) { endGame(); return; }
-        turn.value = BLACK;
-        computeLegal();
-      }, 480);
-    } else {
-      turn.value = BLACK;
-      computeLegal();
-    }
-  }, 480);
-}
-
-async function doPlace(pos, player) {
-  animating.value = true;
+function doPlace(pos) {
+  const player = turn.value;
   const { board: nb, flips } = applyMove(board.value, pos, player);
-
-  // Mark cells to animate
+  passed.value = null;
+  animating.value = true;
   flipCells.value = new Set([pos, ...flips]);
   board.value = nb;
+  timer = setTimeout(() => {
+    flipCells.value = new Set();
+    animating.value = false;
+    advanceTurn(player);
+  }, 280);
+}
 
-  await new Promise(r => setTimeout(r, 280));
-  flipCells.value = new Set();
-  animating.value = false;
+function advanceTurn(player) {
+  const other = player === BLACK ? WHITE : BLACK;
+  turn.value = other;
+  if (!legalMoves.value.length) {
+    turn.value = player;
+    if (!legalMoves.value.length) { endGame(); return; }
+    passed.value = other;
+  }
+  if (mode.value === "ai" && turn.value === WHITE) {
+    timer = setTimeout(() => {
+      if (mode.value !== "ai" || turn.value !== WHITE || gameOver.value) return;
+      doPlace(aiMove(board.value, rng));
+    }, 480);
+  }
 }
 
 function endGame() {
   gameOver.value = true;
   const { black, white } = countDiscs(board.value);
-  if (black > white) {
-    winner.value = BLACK;
-    emit("solved", { black, white });
-    stats.wins++;
-    overlay.title = "黑方獲勝";
-    overlay.sub = `黑 ${black} — 白 ${white}。`;
-  } else if (white > black) {
-    winner.value = WHITE;
-    stats.losses++;
-    overlay.title = "白方獲勝";
-    overlay.sub = `黑 ${black} — 白 ${white}。`;
-  } else {
-    winner.value = 0;
-    stats.draws++;
-    overlay.title = "平局";
-    overlay.sub = `黑 ${black} — 白 ${white}。`;
-  }
+  overlay.title = black > white ? "黑方獲勝" : white > black ? "白方獲勝" : "平局";
+  overlay.sub = `黑 ${black} — 白 ${white}。`;
   overlay.open = true;
-  saveStats();
+  if (mode.value === "ai") {
+    if (black > white) { stats.wins++; emit("solved", { black, white }); }
+    else if (white > black) stats.losses++;
+    else stats.draws++;
+    saveStats();
+  }
+}
+
+function setMode(next) {
+  if (next === mode.value) return;
+  mode.value = next;
+  restart();
 }
 
 function restart() {
+  clearTimeout(timer);
   board.value = initBoard();
   turn.value = BLACK;
   gameOver.value = false;
-  winner.value = 0;
+  passed.value = null;
   flipCells.value = new Set();
   animating.value = false;
   overlay.open = false;
-  computeLegal();
 }
 
 // ---- persistence ----
@@ -143,13 +109,21 @@ onMounted(() => {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || "{}");
     if (s.wins != null) { stats.wins = s.wins; stats.losses = s.losses; stats.draws = s.draws; }
   } catch(_) {}
-  restart();
 });
 
-watch(() => props.seed, restart);
+watch(() => props.seed, () => {
+  rng = makeRng(props.seed);
+  restart();
+});
+onBeforeUnmount(() => clearTimeout(timer));
 
 // ---- derived display ----
 const discCounts = computed(() => countDiscs(board.value));
+const turnLabel = computed(() => {
+  if (gameOver.value) return "結束";
+  if (mode.value === "local") return turn.value === BLACK ? "黑方" : "白方";
+  return turn.value === BLACK ? "你(黑)" : "AI(白)";
+});
 </script>
 
 <template>
@@ -162,6 +136,7 @@ const discCounts = computed(() => countDiscs(board.value));
 
     <div class="stage">
       <div class="stage__main">
+        <BoardModeSwitch v-if="!daily" :model-value="mode" @update:model-value="setMode" />
         <div class="hud">
           <div class="chip">
             <span class="chip__label">黑</span>
@@ -171,9 +146,7 @@ const discCounts = computed(() => countDiscs(board.value));
           </div>
           <div class="chip">
             <span class="chip__label">回合</span>
-            <span class="chip__value">
-              {{ gameOver ? '結束' : turn === 1 ? '你(黑)' : 'AI(白)' }}
-            </span>
+            <span role="status" class="chip__value">{{ turnLabel }}</span>
           </div>
           <div class="chip">
             <span class="chip__label">白</span>
@@ -181,6 +154,7 @@ const discCounts = computed(() => countDiscs(board.value));
           </div>
         </div>
 
+        <p v-if="passed" role="status" class="hint">{{ passed === BLACK ? '黑方' : '白方' }}無合法落點，跳過一回合。</p>
         <div class="board-wrap">
           <div class="reversi-board" role="grid" aria-label="黑白棋盤面">
             <button
@@ -188,11 +162,11 @@ const discCounts = computed(() => countDiscs(board.value));
               :key="i"
               class="reversi-cell"
               :class="{
-                'is-legal': legalMoves.includes(i) && turn === 1 && !gameOver,
+                'is-legal': humanTurn && legalMoves.includes(i),
                 'is-flip': flipCells.has(i),
               }"
               :aria-label="`第${Math.floor(i/8)+1}行第${i%8+1}列：${val===1?'黑':val===2?'白':'空'}`"
-              :disabled="animating || gameOver || turn !== 1 || !legalMoves.includes(i)"
+              :disabled="!humanTurn || !legalMoves.includes(i)"
               @click="playerPlace(i)"
             >
               <span
@@ -201,7 +175,7 @@ const discCounts = computed(() => countDiscs(board.value));
                 :class="val === 1 ? 'disc--black' : 'disc--white'"
               />
               <span
-                v-else-if="legalMoves.includes(i) && turn === 1 && !gameOver"
+                v-else-if="humanTurn && legalMoves.includes(i)"
                 class="legal-dot"
                 aria-hidden="true"
               />
@@ -224,7 +198,7 @@ const discCounts = computed(() => countDiscs(board.value));
       </div>
 
       <aside class="panel">
-        <div class="panel__group">
+        <div v-if="mode === 'ai'" class="panel__group">
           <span class="panel__legend">戰績</span>
           <div class="stats-row">
             <div class="stat-item">
@@ -245,7 +219,7 @@ const discCounts = computed(() => countDiscs(board.value));
         <div class="panel__group">
           <span class="panel__legend">玩法</span>
           <p class="hint">
-            你執黑棋先手。點擊標有綠點的格子落子，將夾住的對方棋子全數翻轉。<br/>
+            {{ mode === 'ai' ? '你執黑棋先手' : '雙方輪流落子，黑方先手' }}。點擊標有綠點的格子落子，將夾住的對方棋子全數翻轉。<br/>
             若無合法落點則自動跳過。雙方都無法落子時計算棋數，多者獲勝。
           </p>
         </div>

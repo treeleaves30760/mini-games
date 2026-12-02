@@ -187,7 +187,8 @@ const tiles = computed(() => {
 
 // ---- persistence ----
 function saveBest() {
-  localStorage.setItem(BEST_KEY, JSON.stringify(bestMap.value));
+  // Score persistence is optional; a full/disabled store must not swallow a win.
+  try { localStorage.setItem(BEST_KEY, JSON.stringify(bestMap.value)); } catch { /* play on */ }
 }
 
 onMounted(() => {

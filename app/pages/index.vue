@@ -45,7 +45,7 @@ useHead({ title: "遊樂場：網頁小遊戲" });
 
     <section v-for="grp in groups" :key="grp.name" class="group">
       <h2 class="group__title">
-        {{ grp.name }}<span class="group__count">{{ grp.games.length }} 款</span>
+        {{ grp.name }}<span class="group__count">{{ grp.games.length }} 款<span v-if="grp.name === '棋類'"> · 皆可同機雙人</span></span>
       </h2>
       <div class="tiles">
         <GameCard v-for="g in grp.games" :key="g.id" :game="g" />

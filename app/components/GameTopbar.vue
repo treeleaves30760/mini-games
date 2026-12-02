@@ -3,12 +3,18 @@
    action buttons (slot). When the page is the Daily Challenge, the daily
    page provides `dailyStatus` and the bar shows the date, streak and a
    share button instead of a floating widget over the game. */
+import { GAME_GUIDES } from '~/utils/gameGuides';
+
 defineProps({
   title: { type: String, required: true },
   titleEn: { type: String, default: "" },
 });
 
 const daily = inject("dailyStatus", null);
+const route = useRoute();
+const { games } = useGames();
+const game = computed(() => daily?.game || games.find(g => g.to === route.path.replace(/\/$/, '')));
+const guide = computed(() => GAME_GUIDES[game.value?.id]);
 </script>
 
 <template>
@@ -24,6 +30,9 @@ const daily = inject("dailyStatus", null);
       <span v-else-if="titleEn" class="en">{{ titleEn }}</span>
     </div>
     <div class="topbar__spacer"></div>
+    <GameGuide v-if="guide" :title="title" :guide="guide" :board-game="game.category === '棋類'">
+      <slot name="guide" />
+    </GameGuide>
     <div class="topbar__actions">
       <template v-if="daily">
         <span v-if="daily.streak" class="topbar__streak">連勝 {{ daily.streak }} 天</span>

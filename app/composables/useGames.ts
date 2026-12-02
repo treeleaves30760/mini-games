@@ -12,6 +12,8 @@
    available false → hidden from the home page
    ========================================================================= */
 
+import { computed } from 'vue';
+
 export interface Game {
   id: string;
   title: string;
@@ -317,6 +319,38 @@ const GAMES: Game[] = [
         <rect x="47" y="78" width="26" height="26" rx="6" fill="var(--ink-600)"/>
         <rect x="78" y="78" width="26" height="26" rx="6" fill="var(--accent)"/>
       </svg>`,
+  },
+  {
+    id: "cross-flip",
+    title: "交叉翻燈",
+    titleEn: "Cross Flip",
+    desc: "翻轉整行整列，熄掉所有燈",
+    accent: "#67d9ce",
+    category: "邏輯",
+    type: "native",
+    to: "/games/cross-flip",
+    available: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <g fill="var(--accent)" opacity=".2"><rect x="17" y="17" width="86" height="86" rx="12"/></g>
+      <path d="M18 60h84M60 18v84" stroke="var(--accent)" stroke-width="20"/>
+      <path d="M17 45h86M17 75h86M45 17v86M75 17v86" stroke="var(--ink-800)" stroke-width="4"/>
+      <circle cx="60" cy="60" r="6" fill="var(--ink-800)"/></svg>`,
+  },
+  {
+    id: "quarter-turn",
+    title: "四格旋盤",
+    titleEn: "Quarter Turn",
+    desc: "轉動四格，還原數字順序",
+    accent: "#c6a4ff",
+    category: "邏輯",
+    type: "native",
+    to: "/games/quarter-turn",
+    available: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <g transform="rotate(12 60 60)" fill="var(--accent)"><rect x="32" y="32" width="24" height="24" rx="4"/>
+      <rect x="62" y="32" width="24" height="24" rx="4" opacity=".75"/><rect x="62" y="62" width="24" height="24" rx="4" opacity=".5"/>
+      <rect x="32" y="62" width="24" height="24" rx="4" opacity=".3"/></g>
+      <path d="M20 74a43 43 0 0 0 72 17l6-7m-14 2 15-3 1 15" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   },
   {
     id: "flood",
@@ -658,7 +692,7 @@ const GAMES: Game[] = [
         </g>
       </svg>`,
   },
-  /* ===== Board games vs AI ===== */
+  /* ===== Board games: same-device play or computer opponent ===== */
   {
     id: "gomoku",
     title: "五子棋",
@@ -708,7 +742,7 @@ const GAMES: Game[] = [
     id: "chess",
     title: "西洋棋",
     titleEn: "Chess",
-    desc: "五級電腦對手",
+    desc: "將死對手的國王",
     accent: "#f2c94c",
     category: "棋類",
     type: "native",
@@ -763,7 +797,7 @@ const GAMES: Game[] = [
     id: "tictactoe",
     title: "圈圈叉叉",
     titleEn: "Tic-Tac-Toe",
-    desc: "對戰不犯錯的電腦",
+    desc: "橫直斜先連三格",
     accent: "#6aa6ff",
     category: "棋類",
     type: "native",

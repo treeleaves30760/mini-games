@@ -74,6 +74,27 @@ export function isWon(board: Board): boolean {
   return board.every((v) => v === 0);
 }
 
+/** Find presses for the CURRENT position, not just the initial scramble.
+ * Once the first row's presses are chosen, each lit cell in a finished row
+ * forces the press directly below it. At the UI's largest size (7×7) this
+ * tries only 128 first rows. Returns null for an unreachable position. */
+export function chaseSolution(board: Board, N: number): Array<[number, number]> | null {
+  for (let mask = 0; mask < 2 ** N; mask++) {
+    const trial = [...board];
+    const path: Array<[number, number]> = [];
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (r === 0 ? (mask & (1 << c)) : trial[(r - 1) * N + c]) {
+          applyPress(trial, r, c, N);
+          path.push([r, c]);
+        }
+      }
+    }
+    if (isWon(trial)) return path;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Board generation (guaranteed solvable)
 // ---------------------------------------------------------------------------

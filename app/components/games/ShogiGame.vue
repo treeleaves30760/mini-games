@@ -30,6 +30,8 @@ const selected = ref(null);
 const promotionPrompt = ref(null);
 const aiThinking = ref(false);
 const aiProgress = ref(null);
+const mode = ref("ai");
+const local = computed(() => mode.value === "local");
 const humanColor = ref(Color.BLACK);
 const difficulty = ref("normal");
 const gameOver = ref(false);
@@ -50,21 +52,26 @@ const ai = useBoardAI({
 });
 
 const aiColor = computed(() => oppositeShogiColor(humanColor.value));
+const bottomColor = computed(() => local.value ? Color.BLACK : humanColor.value);
 const boardCells = computed(() => {
   positionKey.value;
-  return getShogiCells(position.value, humanColor.value);
+  return getShogiCells(position.value, bottomColor.value);
 });
-const humanHand = computed(() => {
+const hands = computed(() => {
   positionKey.value;
-  return getShogiHandPieces(position.value, humanColor.value);
+  return [oppositeShogiColor(bottomColor.value), bottomColor.value].map(color => ({
+    color,
+    pieces: getShogiHandPieces(position.value, color),
+  }));
 });
-const aiHand = computed(() => {
+const turn = computed(() => {
   positionKey.value;
-  return getShogiHandPieces(position.value, aiColor.value);
+  return position.value.color;
 });
+const canPlay = computed(() => !aiThinking.value && !gameOver.value && (local.value || turn.value === humanColor.value));
 const allHumanMoves = computed(() => {
   positionKey.value;
-  if (position.value.color !== humanColor.value || aiThinking.value || gameOver.value) return [];
+  if (!canPlay.value) return [];
   return getLegalShogiMoves(position.value);
 });
 const selectedMoves = computed(() => {
@@ -73,11 +80,12 @@ const selectedMoves = computed(() => {
   return allHumanMoves.value.filter((move) => moveFromKey(move) === key);
 });
 const legalTargetSet = computed(() => new Set(selectedMoves.value.map((move) => move.to.usi)));
-const canUndo = computed(() => positionKey.value && !aiThinking.value && moveLog.value.length > 0);
+const canUndo = computed(() => !aiThinking.value && moveLog.value.length > (!local.value && humanColor.value === Color.WHITE ? 1 : 0));
 
 const statusText = computed(() => {
   positionKey.value;
-  if (gameOver.value) return "終局";
+  if (gameOver.value) return local.value ? overlay.title : "終局";
+  if (local.value) return `${shogiColorName(turn.value)}${position.value.checked ? "被王手" : "回合"}`;
   if (aiThinking.value) return "AI 思考中";
   if (position.value.color !== humanColor.value) return "等待 AI";
   if (position.value.checked) return "王手，請解危";
@@ -107,6 +115,13 @@ watch(
   }
 );
 
+watch(mode, restart, { flush: "sync" });
+
+function ownerName(color) {
+  if (local.value) return shogiColorName(color);
+  return color === humanColor.value ? "你" : "AI";
+}
+
 function syncPosition() {
   positionKey.value = position.value.sfen;
 }
@@ -123,8 +138,8 @@ function isSelectedBoard(usi) {
   return selected.value?.kind === "board" && selected.value.usi === usi;
 }
 
-function isSelectedHand(type) {
-  return selected.value?.kind === "hand" && selected.value.type === type;
+function isSelectedHand(color, type) {
+  return turn.value === color && selected.value?.kind === "hand" && selected.value.type === type;
 }
 
 function isLegalTarget(usi) {
@@ -143,14 +158,12 @@ function isPromoted(type) {
 }
 
 function cellAria(cell) {
-  if (!cell.piece) return `${cell.usi}: 空`;
-  const owner = cell.piece.color === humanColor.value ? "你" : "AI";
-  return `${cell.usi}: ${owner}${shogiPieceLabel(cell.piece.type)}`;
+  const piece = cell.piece ? `${ownerName(cell.piece.color)}${shogiPieceLabel(cell.piece.type)}` : "空";
+  return `${cell.usi}: ${piece}${isLegalTarget(cell.usi) ? "，可落子" : ""}`;
 }
 
 function clickBoard(cell) {
-  if (aiThinking.value || gameOver.value || promotionPrompt.value) return;
-  if (position.value.color !== humanColor.value) return;
+  if (!canPlay.value || promotionPrompt.value) return;
 
   if (selected.value && isLegalTarget(cell.usi)) {
     const moves = selectedMoves.value.filter((move) => move.to.usi === cell.usi);
@@ -162,15 +175,15 @@ function clickBoard(cell) {
     return;
   }
 
-  if (cell.piece?.color === humanColor.value) {
+  if (cell.piece?.color === turn.value) {
     selected.value = { kind: "board", usi: cell.usi };
     return;
   }
   selected.value = null;
 }
 
-function clickHand(piece) {
-  if (aiThinking.value || gameOver.value || position.value.color !== humanColor.value) return;
+function clickHand(color, piece) {
+  if (!canPlay.value || promotionPrompt.value || turn.value !== color) return;
   selected.value = { kind: "hand", type: piece.type };
 }
 
@@ -180,9 +193,9 @@ function choosePromotion(promote) {
 }
 
 function applyHumanMove(move) {
-  const text = formatShogiMove(position.value, move);
+  const text = `${ownerName(turn.value)} ${formatShogiMove(position.value, move)}`;
   if (!position.value.doMove(move)) return;
-  moveLog.value = [...moveLog.value, { move, text: `你 ${text}` }].slice(-10);
+  moveLog.value.push({ move, text });
   selected.value = null;
   promotionPrompt.value = null;
   syncPosition();
@@ -190,7 +203,7 @@ function applyHumanMove(move) {
 }
 
 function triggerAI() {
-  if (gameOver.value || position.value.color !== aiColor.value) return;
+  if (local.value || gameOver.value || position.value.color !== aiColor.value) return;
   aiThinking.value = true;
   aiProgress.value = null;
   const started = Date.now();
@@ -217,7 +230,7 @@ function applyAIMove(aiMove) {
     if (move) {
       const text = formatShogiMove(position.value, move);
       position.value.doMove(move);
-      moveLog.value = [...moveLog.value, { move, text: `AI ${text}` }].slice(-10);
+      moveLog.value.push({ move, text: `AI ${text}` });
       syncPosition();
     }
   }
@@ -235,7 +248,10 @@ function resolveGame() {
   if (getLegalShogiMoves(position.value).length > 0) return false;
   gameOver.value = true;
   const winner = oppositeShogiColor(position.value.color);
-  if (winner === humanColor.value) {
+  if (local.value) {
+    overlay.title = `${shogiColorName(winner)}獲勝`;
+    overlay.sub = `${shogiColorName(turn.value)}無合法棋步。`;
+  } else if (winner === humanColor.value) {
     stats.wins++;
     emit("solved", {});
     overlay.title = "你詰住 AI";
@@ -245,7 +261,7 @@ function resolveGame() {
     overlay.title = "AI 詰住你";
     overlay.sub = `${shogiColorName(winner)}獲勝。`;
   }
-  saveStats();
+  if (!local.value) saveStats();
   overlay.open = true;
   return true;
 }
@@ -261,7 +277,7 @@ function restart() {
   overlay.open = false;
   moveLog.value = [];
   syncPosition();
-  nextTick(triggerAI);
+  triggerAI();
 }
 
 function setSide(side) {
@@ -287,7 +303,7 @@ function undoMove() {
     position.value.undoMove(last.move);
     moveLog.value = moveLog.value.slice(0, -1);
     undone++;
-    if (position.value.color === humanColor.value) break;
+    if (local.value || position.value.color === humanColor.value) break;
   }
   selected.value = null;
   promotionPrompt.value = null;
@@ -329,28 +345,43 @@ onBeforeUnmount(() => {
     <div class="stage shogi-stage">
       <div class="stage__main">
         <div class="hud">
-          <div class="chip">
+          <div v-if="!local" class="chip">
             <span class="chip__label">你</span>
             <span class="chip__value is-accent">{{ shogiColorName(humanColor) }}</span>
           </div>
           <div class="chip">
             <span class="chip__label">狀態</span>
-            <span class="chip__value chip__value--text">{{ statusText }}</span>
+            <span class="chip__value chip__value--text" role="status">{{ statusText }}</span>
           </div>
-          <div class="chip">
+          <div v-if="!local" class="chip">
             <span class="chip__label">手番</span>
             <span class="chip__value">{{ shogiColorName(position.color) }}</span>
           </div>
         </div>
 
         <div class="board-wrap shogi-wrap">
-          <div class="hand-row hand-row--ai">
-            <span class="hand-row__label">AI 持駒</span>
+          <div
+            v-for="hand in hands"
+            :key="hand.color"
+            class="hand-row"
+            :class="{ 'is-active': canPlay && hand.color === turn, 'hand-row--bottom': hand.color === bottomColor }"
+            role="group"
+            :aria-label="`${ownerName(hand.color)}的持駒`"
+          >
+            <span class="hand-row__label">{{ ownerName(hand.color) }}的持駒</span>
             <div class="hand-row__pieces">
-              <span v-if="aiHand.length === 0" class="hand-empty">なし</span>
-              <span v-for="piece in aiHand" :key="piece.type" class="hand-chip">
+              <span v-if="!hand.pieces.length" class="hand-empty">無</span>
+              <button
+                v-for="piece in hand.pieces"
+                :key="piece.type"
+                class="hand-chip"
+                :aria-label="`${ownerName(hand.color)}的${piece.label}，${piece.count}枚`"
+                :aria-pressed="isSelectedHand(hand.color, piece.type)"
+                :disabled="!canPlay || !!promotionPrompt || hand.color !== turn"
+                @click="clickHand(hand.color, piece)"
+              >
                 {{ piece.label }}<small>×{{ piece.count }}</small>
-              </span>
+              </button>
             </div>
           </div>
 
@@ -364,7 +395,8 @@ onBeforeUnmount(() => {
                 'is-legal': isLegalTarget(cell.usi),
               }"
               :aria-label="cellAria(cell)"
-              :disabled="aiThinking || gameOver || position.color !== humanColor"
+              :aria-pressed="isSelectedBoard(cell.usi)"
+              :disabled="!canPlay || !!promotionPrompt"
               @click="clickBoard(cell)"
             >
               <span class="square-coord" aria-hidden="true">{{ cell.file }}{{ cell.rank }}</span>
@@ -372,8 +404,7 @@ onBeforeUnmount(() => {
                 v-if="cell.piece"
                 class="shogi-piece"
                 :class="{
-                  'piece--mine': cell.piece.color === humanColor,
-                  'piece--opponent': cell.piece.color !== humanColor,
+                  'piece--opponent': cell.piece.color !== bottomColor,
                   'piece--promoted': isPromoted(cell.piece.type),
                 }"
               >
@@ -383,25 +414,8 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div class="hand-row hand-row--player">
-            <span class="hand-row__label">你的持駒</span>
-            <div class="hand-row__pieces">
-              <span v-if="humanHand.length === 0" class="hand-empty">なし</span>
-              <button
-                v-for="piece in humanHand"
-                :key="piece.type"
-                class="hand-chip hand-chip--button"
-                :class="{ 'is-selected': isSelectedHand(piece.type) }"
-                :disabled="aiThinking || gameOver || position.color !== humanColor"
-                @click="clickHand(piece)"
-              >
-                {{ piece.label }}<small>×{{ piece.count }}</small>
-              </button>
-            </div>
-          </div>
-
-          <div class="promotion-pop" v-if="promotionPrompt">
-            <div class="promotion-pop__title">升變嗎？</div>
+          <div class="promotion-pop" v-if="promotionPrompt" role="group" aria-label="選擇升變">
+            <div class="promotion-pop__title">{{ shogiColorName(turn) }}要升變嗎？</div>
             <div class="promotion-pop__choices">
               <button class="btn btn--accent" @click="choosePromotion(true)">成</button>
               <button class="btn" @click="choosePromotion(false)">不成</button>
@@ -422,7 +436,9 @@ onBeforeUnmount(() => {
       </div>
 
       <aside class="panel">
-        <div class="panel__group">
+        <BoardModeSwitch v-if="!daily" v-model="mode" />
+        <p v-if="local" class="hint">先手在下、後手在上。輪到你時，選擇盤上的棋子或自己的持駒，再點選落點。</p>
+        <div v-if="!local" class="panel__group">
           <span class="panel__legend">執棋</span>
           <div class="seg">
             <button :aria-pressed="humanColor === Color.BLACK" @click="setSide(Color.BLACK)">先手</button>
@@ -430,7 +446,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="panel__group">
+        <div v-if="!local" class="panel__group">
           <span class="panel__legend">電腦強度</span>
           <div class="levels">
             <button
@@ -448,7 +464,7 @@ onBeforeUnmount(() => {
           <p class="search-line" v-if="searchText">{{ searchText }}</p>
         </div>
 
-        <div class="panel__group">
+        <div v-if="!local" class="panel__group">
           <span class="panel__legend">戰績</span>
           <p class="hint">勝 {{ stats.wins }} ／ 負 {{ stats.losses }}</p>
         </div>
@@ -456,7 +472,7 @@ onBeforeUnmount(() => {
         <div class="panel__group" v-if="moveLog.length">
           <span class="panel__legend">最近棋步</span>
           <ol class="move-list">
-            <li v-for="(entry, index) in moveLog" :key="`${entry.text}-${index}`">{{ entry.text }}</li>
+            <li v-for="(entry, index) in moveLog.slice(-10)" :key="`${entry.text}-${index}`">{{ entry.text }}</li>
           </ol>
         </div>
       </aside>
@@ -482,6 +498,7 @@ onBeforeUnmount(() => {
 }
 .shogi-board {
   display: grid;
+  grid-row: 2;
   grid-template-columns: repeat(9, 1fr);
   width: min(92vw, 68vh, 585px);
   aspect-ratio: 1;
@@ -502,6 +519,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(75, 43, 16, 0.44);
   background: transparent;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .shogi-cell:disabled {
@@ -571,6 +589,7 @@ onBeforeUnmount(() => {
 .hand-row {
   width: min(92vw, 68vh, 585px);
   min-height: 52px;
+  grid-row: 1;
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
@@ -579,6 +598,12 @@ onBeforeUnmount(() => {
   border-radius: var(--r-sm);
   background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
   border: 1px solid var(--line);
+}
+.hand-row--bottom {
+  grid-row: 3;
+}
+.hand-row.is-active {
+  border-color: color-mix(in oklab, var(--accent) 60%, var(--line));
 }
 .hand-row__label {
   font-family: var(--font-mono);
@@ -592,14 +617,15 @@ onBeforeUnmount(() => {
   gap: 0.4rem;
   justify-content: flex-end;
 }
-.hand-row--player .hand-row__pieces {
+.hand-row--bottom .hand-row__pieces {
   justify-content: flex-start;
 }
 .hand-chip {
   display: inline-flex;
   align-items: baseline;
   gap: 0.18rem;
-  min-height: 34px;
+  min-height: 44px;
+  min-width: 44px;
   padding: 0.35rem 0.55rem;
   border-radius: var(--r-xs);
   background: color-mix(in oklab, var(--accent) 12%, var(--ink-700));
@@ -612,10 +638,11 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   color: var(--text-dim);
 }
-.hand-chip--button {
+.hand-chip:not(:disabled) {
   cursor: pointer;
+  touch-action: manipulation;
 }
-.hand-chip--button.is-selected {
+.hand-chip[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-ink);
   box-shadow: var(--glow-sm);
@@ -724,7 +751,7 @@ onBeforeUnmount(() => {
     justify-items: start;
   }
   .hand-row__pieces,
-  .hand-row--player .hand-row__pieces {
+  .hand-row--bottom .hand-row__pieces {
     justify-content: flex-start;
   }
 }
