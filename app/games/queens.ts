@@ -3,7 +3,8 @@ import { makeRng, type Rng } from '../utils/rng'
 export const SIZES = [5, 6, 7, 8] as const
 export type Size = typeof SIZES[number]
 export type Mark = 'empty' | 'x' | 'queen'
-export type Tool = Exclude<Mark, 'empty'>
+export interface Progress { marks: Mark[]; past: Mark[][] }
+interface Brush { ink: 'empty' | 'x'; past: Mark[][] }
 export interface Board { size: Size; regions: number[] }
 
 /** Try a bounded number of shuffled column permutations. If none fit, even
@@ -111,9 +112,31 @@ export function solutions({ size, regions }: Board): number[][] {
 }
 
 export function blank({ regions }: Board): Mark[] { return regions.map(() => 'empty') }
-export function place(marks: readonly Mark[], i: number, tool: Tool): Mark[] {
+function markAt({ marks }: Progress, i: number) {
   if (!Number.isInteger(i) || i < 0 || i >= marks.length) throw new RangeError('Invalid square')
-  return marks.map((m, j) => j === i ? (m === tool ? 'empty' : tool) : m)
+  return marks[i]!
+}
+
+const nextMark: Record<Mark, Mark> = { empty: 'x', x: 'queen', queen: 'empty' }
+export function cycle(p: Progress, i: number): Progress {
+  const next = nextMark[markAt(p, i)]
+  return { marks: p.marks.map((m, j) => j === i ? next : m), past: [...p.past, p.marks] }
+}
+
+// Capture the ink AND the undo checkpoint once, when a drag is recognized.
+// No checkpoint is committed until the stroke actually changes a cell.
+export function beginBrush(p: Progress, i: number): Brush | null {
+  const start = markAt(p, i)
+  return start === 'queen' ? null : { ink: start === 'empty' ? 'x' : 'empty', past: [...p.past, p.marks] }
+}
+export function brushCell(p: Progress, brush: Brush | null, i: number): Progress {
+  const old = markAt(p, i)
+  if (!brush || old === 'queen' || old === brush.ink) return p
+  return { marks: p.marks.map((m, j) => j === i ? brush.ink : m), past: brush.past }
+}
+export function undoEdit(p: Progress): Progress {
+  const marks = p.past.at(-1)
+  return marks ? { marks, past: p.past.slice(0, -1) } : p
 }
 
 export type Conflict = 'row' | 'column' | 'region' | 'touch'
@@ -135,12 +158,12 @@ export function inspect({ size, regions }: Board, marks: readonly Mark[]) {
   return { queens: queens.length, conflicts, won: queens.length === size && conflicts.size === 0 }
 }
 
-/** Recommend, never apply. Clear incompatible work before proposing a queen. */
+/** Recommend, never apply. Remove misplaced queens, then promote a pencilled X or start on an empty cell. */
 export function nextHint(marks: readonly Mark[], answer: readonly number[]) {
   const wrong = marks.findIndex((m, i) => m === 'queen' && !answer.includes(i))
   if (wrong >= 0) return { cell: wrong, action: 'clearQueen' as const }
-  const blocked = answer.find(i => marks[i] === 'x')
-  if (blocked !== undefined) return { cell: blocked, action: 'clearX' as const }
+  const crossed = answer.find(i => marks[i] === 'x')
+  if (crossed !== undefined) return { cell: crossed, action: 'promoteX' as const }
   const empty = answer.find(i => marks[i] === 'empty')
   return empty === undefined ? null : { cell: empty, action: 'queen' as const }
 }

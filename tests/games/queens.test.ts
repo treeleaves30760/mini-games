@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SIZES, blank, inspect, nextHint, place, puzzle, solutions, type Board } from '~/games/queens'
+import { SIZES, blank, beginBrush, brushCell, cycle, inspect, nextHint, puzzle, solutions, undoEdit, type Board, type Progress } from '~/games/queens'
 
 // Independent oracle: enumerate non-touching column permutations without
 // looking at region colors, then test regions only on finished placements.
@@ -64,7 +64,8 @@ describe('Region Queens', () => {
       expect(solutions(b)).toEqual(answers)
       const start = blank(b)
       expect(inspect(b, start).won).toBe(false)
-      expect(inspect(b, answers[0]!.reduce((m, i) => place(m, i, 'queen'), start)).won).toBe(true)
+      const solved = answers[0]!.reduce<Progress>((p, i) => cycle(cycle(p, i), i), { marks: start, past: [] })
+      expect(inspect(b, solved.marks).won).toBe(true)
     }
     expect(uniqueShapes.size).toBeGreaterThanOrEqual(90)
     expect(shape(puzzle(size, 'audit', 24))).not.toBe(shape(puzzle(size, 'audit', 0)))
@@ -95,36 +96,56 @@ describe('Region Queens', () => {
   })
   it('reports every applicable reason on both queens, but not on distant diagonals or Xs', () => {
     const b = { size: 5 as const, regions: Array.from({ length: 25 }, (_, i) => i % 5) }
-    const at = (a: number, z: number) => inspect(b, place(place(blank(b), a, 'queen'), z, 'queen')).conflicts
+    const at = (a: number, z: number) => inspect(b, blank(b).map((m, i) => i === a || i === z ? 'queen' : m)).conflicts
     for (const [j, reasons] of [[1, ['row', 'touch']], [5, ['column', 'region', 'touch']], [6, ['touch']], [10, ['column', 'region']]] as const) {
       const errors = at(0, j)
       expect(errors.get(0)).toEqual(new Set(reasons)); expect(errors.get(j)).toEqual(new Set(reasons))
     }
     expect(at(0, 12).size).toBe(0)
-    let crowded = blank(b)
-    for (let i = 0; i < 5; i++) crowded = place(crowded, i, 'queen')
+    const crowded = blank(b).map((m, i) => i < 5 ? 'queen' : m)
+    crowded[5] = 'x'
     expect(inspect(b, crowded).won).toBe(false)
-    expect(inspect(b, place(crowded, 5, 'x')).conflicts.has(5)).toBe(false)
+    expect(inspect(b, crowded).conflicts.has(5)).toBe(false)
   })
-  it('toggles/replaces non-destructively and rejects invalid squares', () => {
-    const start = blank(puzzle(5, 16)), x = place(start, 1, 'x'), q = place(x, 1, 'queen')
-    expect(q[1]).toBe('queen'); expect(x[1]).toBe('x'); expect(start[1]).toBe('empty')
-    expect(place(q, 1, 'queen')).toEqual(start)
-    for (const i of [-1, 25, 0.5]) expect(() => place(start, i, 'x')).toThrow(RangeError)
+  it('cycles each activation once, without timing or mutation, with one undo per tap', () => {
+    const start = { marks: blank(puzzle(5, 16)), past: [] }
+    const x = cycle(start, 1), q = cycle(x, 1), empty = cycle(q, 1)
+    expect([start, x, q, empty].map(p => p.marks[1])).toEqual(['empty', 'x', 'queen', 'empty'])
+    expect(empty.marks).toEqual(start.marks)
+    expect(undoEdit(empty)).toEqual(q); expect(undoEdit(q)).toEqual(x); expect(undoEdit(x)).toEqual(start)
+    expect(undoEdit(start)).toBe(start)
+    for (const i of [-1, 25, 0.5]) expect(() => cycle(start, i)).toThrow(RangeError)
   })
-  it('only suggests one step: clear a wrong queen, unblock a correct cell, then place missing queens', () => {
+  it('paints or erases Xs across a mixed path without toggling revisits or touching queens; each swipe undoes once', () => {
+    const start = cycle({ marks: ['empty', 'empty', 'queen', 'empty', 'empty'], past: [] }, 1)
+    const path = [0, 1, 2, 3, 2, 1, 0, 3]
+    function swipe(p: Progress, from: number) {
+      const brush = beginBrush(p, from)
+      return path.reduce((v, i) => brushCell(v, brush, i), p)
+    }
+    const drawn = swipe(start, 0), erased = swipe(drawn, 0)
+    expect(drawn.marks).toEqual(['x', 'x', 'queen', 'x', 'empty'])
+    expect(erased.marks).toEqual(['empty', 'empty', 'queen', 'empty', 'empty'])
+    expect(swipe(start, 2)).toBe(start) // starting on a queen does not choose an ink
+    expect(undoEdit(erased)).toEqual(drawn); expect(undoEdit(drawn)).toEqual(start)
+    expect([start, drawn, erased].map(p => p.past.length)).toEqual([1, 2, 3])
+  })
+  it('hints explain the next cycle from a wrong queen, an X, or an empty cell without making the move', () => {
     const b = puzzle(8, 'hints'), [answer] = solutions(b), start = blank(b)
     const wrong = start.findIndex((_, i) => !answer!.includes(i)), target = answer![0]!
-    let marks = place(place(start, wrong, 'queen'), target, 'x')
-    expect(nextHint(marks, answer!)).toEqual({ cell: wrong, action: 'clearQueen' })
-    marks = place(marks, wrong, 'queen')
-    expect(nextHint(marks, answer!)).toEqual({ cell: target, action: 'clearX' })
-    marks = place(marks, target, 'x')
+    let p = cycle(cycle(cycle({ marks: start, past: [] }, wrong), wrong), target)
+    expect(nextHint(p.marks, answer!)).toEqual({ cell: wrong, action: 'clearQueen' })
+    p = cycle(p, wrong)
     for (const cell of answer!) {
-      expect(nextHint(marks, answer!)).toEqual({ cell, action: 'queen' })
-      expect(inspect(b, marks).won).toBe(false)
-      marks = place(marks, cell, 'queen')
+      if (p.marks[cell] === 'empty') {
+        expect(nextHint(p.marks, answer!)).toEqual({ cell, action: 'queen' })
+        p = cycle(p, cell)
+      }
+      expect(nextHint(p.marks, answer!)).toEqual({ cell, action: 'promoteX' })
+      expect(inspect(b, p.marks).won).toBe(false)
+      p = cycle(p, cell)
     }
-    expect(nextHint(marks, answer!)).toBeNull(); expect(inspect(b, marks).won).toBe(true)
+    expect(nextHint(p.marks, answer!)).toBeNull(); expect(inspect(b, p.marks).won).toBe(true)
+    expect(inspect(b, undoEdit(p).marks).won).toBe(false)
   })
 })
