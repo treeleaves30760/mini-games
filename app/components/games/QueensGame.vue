@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { SIZES, blank, inspect, nextHint, place, puzzle, solutions, type Conflict, type Mark, type Size, type Tool } from '~/games/queens'
 
-const props = defineProps<{ seed?: string | number }>()
+const props = withDefaults(defineProps<{ seed?: string | number; initialSize?: Size; initialRound?: number }>(), { initialSize: 5, initialRound: 0 })
 const size = ref<Size>(5), round = ref(0), base = ref<string | number>(0)
 const board = computed(() => puzzle(size.value, base.value, round.value))
 const answer = computed(() => solutions(board.value)[0]!)
 const marks = shallowRef<Mark[]>([])
 const ready = computed(() => marks.value.length > 0)
 const past = shallowRef<Mark[][]>([])
-const tourIndex = computed(() => round.value % 24)
 const tool = ref<Tool>('queen'), cursor = ref(0)
 const hint = ref<ReturnType<typeof nextHint>>(null)
 const state = computed(() => inspect(board.value, marks.value))
@@ -25,13 +24,13 @@ function reset() {
 }
 function start() {
   base.value = props.seed ?? Math.floor(Math.random() * 0x100000000)
-  round.value = 0; reset()
+  size.value = props.initialSize; round.value = props.initialRound; reset()
 }
 // Pages restores the visitor's query after hydration. Keep the play surface
 // unavailable until Nuxt has restored it, so the first move is never lost.
 const routeReady = ref(false)
 onNuxtReady(() => { routeReady.value = true })
-watch([routeReady, () => props.seed], ([ok]) => { if (ok) start() })
+watch([routeReady, () => props.seed, () => props.initialSize, () => props.initialRound], ([ok]) => { if (ok) start() })
 function chooseSize(n: Size) { if (n !== size.value) { size.value = n; round.value = 0; reset() } }
 function next() { round.value++; reset() }
 function play(i: number) {
@@ -62,11 +61,11 @@ function moveFocus(e: KeyboardEvent, i: number) {
 <template>
   <div class="game-page" style="--accent: #c5a3ef">
     <GameTopbar title="分區皇后" title-en="Region Queens"><template #actions>
-      <button class="btn btn--accent" :disabled="!ready" @click="next">{{ tourIndex === 23 ? '重巡題組' : '新題' }}</button>
+      <button class="btn btn--accent" :disabled="!ready" @click="next">下一題</button>
     </template></GameTopbar>
     <main class="stage">
       <div class="stage__main queens-main">
-        <div class="folio"><span>REGION QUEENS</span><span>{{ size }} × {{ size }} ／ 本輪第 {{ tourIndex + 1 }} / 24 題</span></div>
+        <div class="folio"><span>REGION QUEENS</span><span>{{ size }} × {{ size }} ／ 第 {{ round + 1 }} 題</span></div>
         <div v-if="!ready" class="board-placeholder" role="status">載入棋盤中…</div>
         <div v-else ref="grid" class="atlas" role="group" aria-label="皇后棋盤，方向鍵移動，空白鍵或 Enter 放置" :style="{ '--n': size }">
           <button v-for="(m, i) in marks" :key="i" type="button" class="square"
@@ -97,7 +96,7 @@ function moveFocus(e: KeyboardEvent, i: number) {
         <div class="panel__group"><span class="panel__legend">棋盤大小</span><div class="seg" role="group" aria-label="棋盤大小">
           <button v-for="n in SIZES" :key="n" :disabled="!ready" :aria-pressed="size === n" @click="chooseSize(n)">{{ n }}×{{ n }}</button>
         </div></div>
-        <p class="hint">每種大小有 3 張原創分區圖，各有 8 種旋轉與鏡射變化。24 題後回到本輪第一題。</p>
+        <p class="hint">每題即時生成，只有一種皇后擺法。「下一題」換新分區；「重玩本題」保留分區，清空所有記號。</p>
         <div class="panel__group"><span class="panel__legend">放置規則</span><p class="hint">每個橫排、直行、字母區都要恰好一枚皇后。兩枚不能相鄰，斜角也算；隔開的斜線則沒有限制。</p></div>
         <div class="panel__group"><span class="panel__legend">做記號</span><p class="hint">先選皇后或排除，再點格子。同一工具再點一次可清除，換工具會取代原記號。排除是筆記，不是過關條件。</p></div>
       </aside>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SIZES, LAYOUTS, blank, inspect, nextHint, place, puzzle, solutions, type Board } from '~/games/queens'
+import { SIZES, blank, inspect, nextHint, place, puzzle, solutions, type Board } from '~/games/queens'
 
 // Independent oracle: enumerate non-touching column permutations without
 // looking at region colors, then test regions only on finished placements.
@@ -27,15 +27,38 @@ function connected({ regions, size }: Board, id: number) {
   return members.length > 0 && seen.size === members.length
 }
 
+// Identify a partition independent of all 8 square symmetries AND any
+// permutation of the labels. Rotating, mirroring or repainting a catalog
+// cannot inflate the measured number of structurally different puzzles.
+function shape({ size, regions }: Board) {
+  const encodings = []
+  for (let view = 0; view < 8; view++) {
+    const names = new Map<number, number>()
+    encodings.push(regions.map((_, i) => {
+      let r = Math.floor(i / size), c = i % size
+      if (view & 1) r = size - 1 - r
+      if (view & 2) c = size - 1 - c
+      const z = regions[view & 4 ? c * size + r : r * size + c]!
+      if (!names.has(z)) names.set(z, names.size)
+      return names.get(z)
+    }).join(''))
+  }
+  return encodings.sort()[0]!
+}
+
 describe('Region Queens', () => {
-  it.each(SIZES)('verifies the whole %i×%i layout tour, ignoring color permutations', size => {
+  it.each(SIZES)('independently verifies generated %i×%i puzzles, including rounds far beyond 24', size => {
     const all = candidates(size), uniqueShapes = new Set<string>()
-    for (let round = 0; round < 24; ++round) {
-      const b = puzzle(size, 'audit', round), ids = [...new Set(b.regions)]
+    for (let i = 0; i < 96; i++) {
+      const seed = i < 64 ? 'audit' : `sample/${i % 8}`
+      const round = i < 64 ? i : 1_000_000 + i
+      const b = puzzle(size, seed, round), ids = [...new Set(b.regions)]
+      expect(puzzle(size, seed, round)).toEqual(b)
       expect(b.regions).toHaveLength(size * size)
       expect(ids.slice().sort()).toEqual(Array.from({ length: size }, (_, i) => i))
       expect(ids.every(id => connected(b, id))).toBe(true)
-      uniqueShapes.add(b.regions.map(z => ids.indexOf(z)).join(''))
+      expect(ids.filter(id => b.regions.filter(z => z === id).length === 1).length).toBeLessThanOrEqual(1)
+      uniqueShapes.add(shape(b))
       const answers = all.filter(p => new Set(p.map(i => b.regions[i])).size === size)
       expect(answers).toHaveLength(1)
       expect(solutions(b)).toEqual(answers)
@@ -43,11 +66,26 @@ describe('Region Queens', () => {
       expect(inspect(b, start).won).toBe(false)
       expect(inspect(b, answers[0]!.reduce((m, i) => place(m, i, 'queen'), start)).won).toBe(true)
     }
-    expect(uniqueShapes.size).toBe(LAYOUTS[size].length * 8)
-    expect(puzzle(size, 'audit', 24)).toEqual(puzzle(size, 'audit'))
-    expect(puzzle(size, 'audit')).not.toEqual(puzzle(size, 'another'))
+    expect(uniqueShapes.size).toBeGreaterThanOrEqual(90)
+    expect(shape(puzzle(size, 'audit', 24))).not.toBe(shape(puzzle(size, 'audit', 0)))
+    expect(shape(puzzle(size, 'audit'))).not.toBe(shape(puzzle(size, 'another')))
   })
-  it('rejects invalid tour indices', () => {
+  it('preserves the procedural v2 seed mapping used in shared links', () => {
+    // /games/queens/?seed=qa&size=8&round=25 (public rounds are one-based).
+    expect(puzzle(8, 'qa', 24).regions.join('')).toBe('6111133341222333411122234717222347772023444770334000005355555553')
+  })
+  it('bounds the CPU cost of generating 64 different 8×8 puzzles', () => {
+    // Measure CPU rather than scheduler delays under parallel coverage; allow
+    // instrumentation overhead and isolated GC pauses. No timer in generation.
+    const timings = Array.from({ length: 64 }, (_, round) => {
+      const before = process.cpuUsage()
+      puzzle(8, 'latency', round)
+      const { user, system } = process.cpuUsage(before)
+      return (user + system) / 1000
+    }).sort((a, b) => a - b)
+    expect(timings[60]).toBeLessThan(120)
+  })
+  it('rejects invalid round indices', () => {
     for (const round of [-1, 1.5, Infinity]) expect(() => puzzle(5, 'audit', round)).toThrow(RangeError)
   })
   it('caps solution counts at two and reports unsolvable boards', () => {

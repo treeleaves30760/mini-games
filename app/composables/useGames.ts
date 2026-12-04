@@ -25,6 +25,7 @@ export interface Game {
   to?: string;
   icon?: string;
   daily?: boolean;
+  endlessPick?: boolean; // featured procedural puzzles
   available?: boolean;
 }
 
@@ -195,9 +196,37 @@ const GAMES: Game[] = [
         <rect x="92" y="34" width="9" height="30" rx="4" transform="rotate(45 97 28)" fill="var(--text)" opacity="0.7"/>
       </svg>`,
   },
-  /* ===== Spatial logic ===== */
+  /* ===== Featured procedural puzzles ===== */
   {
-    id: "floor-plan",
+    id: 'norinori', title: '骨牌分區', titleEn: 'Domino Districts',
+    desc: '每區塗兩格，拼出分離的骨牌', accent: '#edb678', category: '邏輯',
+    type: 'native', to: '/games/norinori', available: true, endlessPick: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <rect x="12" y="12" width="96" height="96" rx="9" stroke="var(--accent)" stroke-width="2"/>
+      <path d="M12 76h32V44h64M76 44v64" stroke="var(--accent)" stroke-width="4"/>
+      <g fill="var(--accent)"><rect x="20" y="22" width="46" height="18" rx="4"/><rect x="82" y="56" width="18" height="44" rx="4"/></g>
+      <g fill="var(--ink-800)"><circle cx="32" cy="31" r="3"/><circle cx="54" cy="31" r="3"/><circle cx="91" cy="67" r="3"/><circle cx="91" cy="89" r="3"/></g></svg>`,
+  },
+  {
+    id: 'futoshiki', title: '不等號方陣', titleEn: 'Futoshiki',
+    desc: '依大小關係填滿數字方陣', accent: '#93c9ee', category: '邏輯',
+    type: 'native', to: '/games/futoshiki', available: true, endlessPick: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <g stroke="var(--accent)" stroke-width="3"><rect x="12" y="23" width="34" height="38" rx="6"/><rect x="74" y="23" width="34" height="38" rx="6"/></g>
+      <path d="m65 33-11 9 11 9M21 77l8 10 8-10" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <g fill="var(--accent)" font-size="25" text-anchor="middle"><text x="29" y="51">1</text><text x="91" y="51">4</text></g></svg>`,
+  },
+  {
+    id: 'kuromasu', title: '黑白視界', titleEn: 'Kuromasu',
+    desc: '用黑格擋住視線，讓白格相通', accent: '#87d8bd', category: '邏輯',
+    type: 'native', to: '/games/kuromasu', available: true, endlessPick: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <path d="M14 61h82M60 15v90" stroke="var(--accent)" stroke-width="5" stroke-dasharray="5 4"/>
+      <g fill="var(--accent)"><rect x="88" y="49" width="23" height="24" rx="4"/><rect x="48" y="10" width="24" height="22" rx="4"/></g>
+      <circle cx="60" cy="61" r="17" fill="var(--ink-800)" stroke="var(--accent)" stroke-width="4"/><text x="60" y="69" text-anchor="middle" fill="var(--accent)" font-size="23">5</text></svg>`,
+  },
+  {
+    id: "floor-plan", endlessPick: true,
     title: "格局設計師",
     titleEn: "Floor Plan Studio",
     desc: "依採光、面積與相鄰條件劃房間",
@@ -215,7 +244,7 @@ const GAMES: Game[] = [
       </g></svg>`,
   },
   {
-    id: "queens",
+    id: "queens", endlessPick: true,
     title: "分區皇后",
     titleEn: "Region Queens",
     desc: "每排、每行、每區各放一后",

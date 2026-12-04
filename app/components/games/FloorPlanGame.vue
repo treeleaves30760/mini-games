@@ -3,14 +3,21 @@ import {
   FLOOR_PLAN_LEVELS as levels, createFloorPlanBoard, evaluateFloorPlan,
   type FloorPlanBoard as Board, type WindowSide as Side,
 } from '~/games/floor-plan';
+import { generateFloorPlan } from '~/games/floor-plan-generator';
+import { edgeNeighbors } from '~/utils/gridWalk';
+
 const direction: Record<Side, string> = { N: '北', E: '東', S: '南', W: '西' };
 const washes = ['#e8cfac', '#bedad2', '#c6d6ea', '#e7c6c4', '#d8d1e7', '#d4dfb8', '#e4dbaf'];
+type Mode = 'curated' | 'random';
+const mode = ref<Mode>('curated');
 const levelIndex = ref(0);
-const level = computed(() => levels[levelIndex.value]!);
+const { seed, round, ready, next: advanceRound } = useEndlessRound();
+const randomLevel = computed(() => generateFloorPlan(seed.value).level);
+const level = computed(() => mode.value === 'random' ? randomLevel.value : levels[levelIndex.value]!);
 const size = computed(() => level.value.size);
 const dragMode = ref(false);
 const projectHeading = ref<HTMLElement>();
-const sheetNo = computed(() => String(levelIndex.value + 1).padStart(2, '0'));
+const sheetNo = computed(() => mode.value === 'random' ? `R${round.value}` : String(levelIndex.value + 1).padStart(2, '0'));
 const board = ref<Board>(createFloorPlanBoard(level.value));
 const brush = ref<string | null>(level.value.rooms[0]!.id);
 const history = shallowRef<Board[]>([]);
@@ -60,7 +67,7 @@ const islandAreas = computed(() => {
     for (const i of island) {
       const x = i % n, y = Math.floor(i / n);
       sumX += x; sumY += y;
-      for (const j of [i - n, i + n, x > 0 ? i - 1 : -1, x < n - 1 ? i + 1 : -1]) {
+      for (const j of edgeNeighbors(i, n)) {
         if (plan[j] === id && !seen.has(j)) { seen.add(j); island.push(j); }
       }
     }
@@ -90,7 +97,10 @@ const cells = computed(() => board.value.map((id, i) => {
 let stroke: { pointer: number; before: Board; last: { x: number; y: number } | null } | null = null;
 function paint(i: number) {
   if (board.value[i] === brush.value) return;
-  if (!stroke || stroke.before === board.value) history.value = [...history.value, board.value];
+  if (!stroke || stroke.before === board.value) {
+    const previous = mode.value === 'random' ? history.value.slice(-127) : history.value;
+    history.value = [...previous, board.value];
+  }
   const next = board.value.slice();
   next[i] = brush.value;
   board.value = next;
@@ -121,7 +131,22 @@ function startStroke(event: PointerEvent) {
 function extendStroke(event: PointerEvent) {
   if (!stroke || event.pointerId !== stroke.pointer) return;
   const to = gridPoint(event), n = size.value;
-  if (Math.min(to.x, to.y) < 0 || Math.max(to.x, to.y) >= n) { stroke.last = null; return; }
+  const outside = Math.min(to.x, to.y) < 0 || Math.max(to.x, to.y) >= n;
+  if (outside) {
+    if (!stroke.last) return;
+    // A fast swipe may deliver its next sample beyond the paper. Finish the
+    // visible part at the first crossed edge, not at the last pointer sample.
+    const from = stroke.last;
+    let t = 1;
+    for (const axis of ['x', 'y'] as const) {
+      if (to[axis] < 0 || to[axis] >= n) {
+        const edge = to[axis] < 0 ? 0 : n - 1e-7;
+        t = Math.min(t, (edge - from[axis]) / (to[axis] - from[axis]));
+      }
+    }
+    to.x = Math.max(0, Math.min(n - 1e-7, from.x + t * (to.x - from.x)));
+    to.y = Math.max(0, Math.min(n - 1e-7, from.y + t * (to.y - from.y)));
+  }
   const from = stroke.last ?? to;
   let c = Math.floor(from.x), r = Math.floor(from.y);
   const endC = Math.floor(to.x), endR = Math.floor(to.y);
@@ -136,7 +161,7 @@ function extendStroke(event: PointerEvent) {
     paint(r * n + c);
   }
   paint(endR * n + endC);
-  stroke.last = to;
+  stroke.last = outside ? null : to;
 }
 function endStroke(event: PointerEvent) {
   if (stroke?.pointer !== event.pointerId) return;
@@ -172,37 +197,66 @@ function reset() {
   brush.value = level.value.rooms[0]!.id;
   cursor.value = 0;
 }
-// Switching sheets doesn't discard the user's other drawings during this visit.
-const drafts = new Map<number, { board: Board; history: Board[]; brush: string | null }>();
-function openLevel(index: number) {
-  if (index < 0 || index >= levels.length || index === levelIndex.value) return;
+// Keep the five original sheets, but never archive a completed/skipped random
+// round. A single current random draft may be parked while browsing the collection.
+const snapshot = () => ({ board: board.value, history: history.value, brush: brush.value });
+const drafts = new Map<string, ReturnType<typeof snapshot>>();
+let parked: { id: string; draft: ReturnType<typeof snapshot> } | null = null;
+watch(() => level.value.id, (id, previous) => {
   finishStroke();
-  drafts.set(levelIndex.value, { board: board.value, history: history.value, brush: brush.value });
-  levelIndex.value = index;
+  if (!previous.startsWith('random:')) drafts.set(previous, snapshot());
+  else if (mode.value === 'curated') parked = { id: previous, draft: snapshot() };
+  const draft = mode.value === 'curated' ? drafts.get(id) : parked?.id === id ? parked.draft : null;
+  if (mode.value === 'random') parked = null;
   reset();
-  const draft = drafts.get(index);
   if (draft) { board.value = draft.board; history.value = draft.history; brush.value = draft.brush; }
-  nextTick(() => projectHeading.value?.focus());
+  if (projectHeading.value && document.activeElement !== document.body) nextTick(() => projectHeading.value?.focus());
+}, { flush: 'sync' });
+
+function openLevel(index: number) {
+  if (index >= 0 && index < levels.length) levelIndex.value = index;
 }
+function nextCommission() {
+  if (mode.value === 'random') advanceRound();
+  else openLevel(levelIndex.value + 1);
+}
+// Only readiness and the URL's seed choose a mode. Switching modes by hand,
+// advancing a round, or changing unrelated query fields leaves that choice alone.
+const route = useRoute();
+watch([ready, () => route.query.seed], ([isReady, querySeed]) => {
+  if (isReady) mode.value = typeof querySeed === 'string' && querySeed.length > 0 ? 'random' : 'curated';
+}, { immediate: true });
 onBeforeUnmount(finishStroke);
 </script>
 
 <template>
   <div class="game-page studio">
     <GameTopbar title="格局設計師" title-en="Floor Plan Studio" />
-    <main class="desk">
+    <main v-if="!ready" class="desk" aria-busy="true">
+      <p class="notes" role="status">正在準備設計委託…</p>
+    </main>
+    <main v-else class="desk">
       <section class="drawing" aria-label="格局設計繪圖桌">
+        <div class="seg commission-mode" role="group" aria-label="委託模式">
+          <button :aria-pressed="mode === 'curated'" @click="mode = 'curated'">精選委託</button>
+          <button :aria-pressed="mode === 'random'" @click="mode = 'random'">隨機委託</button>
+        </div>
         <header class="project">
           <div>
             <p class="eyebrow">設計委託 <span>/ PROJECT {{ sheetNo }}</span></p>
             <h2 ref="projectHeading" tabindex="-1">{{ level.title }}</h2>
           </div>
-          <nav aria-label="切換設計委託" class="pager">
+          <nav v-if="mode === 'curated'" aria-label="切換設計委託" class="pager">
             <button aria-label="上一關" :disabled="levelIndex === 0" @click="openLevel(levelIndex - 1)">‹</button>
             <span>{{ levelIndex + 1 }} / {{ levels.length }}</span>
             <button aria-label="下一關" :disabled="levelIndex === levels.length - 1" @click="openLevel(levelIndex + 1)">›</button>
           </nav>
+          <div v-else class="round-picker">
+            <span>第 {{ round }} 案</span>
+            <button class="btn" @click="nextCommission">下一份委託 →</button>
+          </div>
         </header>
+        <p v-if="mode === 'random'" class="notes random-note">每份委託都是新格局。承接下一份會換圖；重畫則保留本案條件。</p>
         <p class="brief">{{ level.brief }}</p>
         <div class="tools">
           <div class="tool-heading"><h3>房間畫筆</h3><span>選房間，再點格子著色</span></div>
@@ -250,7 +304,7 @@ onBeforeUnmount(finishStroke);
           <template v-if="solved"><strong>✓ 圖面核准</strong> 全部房間與委託條件皆已通過。</template>
           <template v-else-if="filled === cells.length">圖面已填滿，仍有條件待調整；請查看需求核對表。</template>
         </div>
-        <button v-if="solved && levelIndex < levels.length - 1" class="btn btn--accent next" @click="openLevel(levelIndex + 1)">承接下一關 →</button>
+        <button v-if="solved && (mode === 'random' || levelIndex < levels.length - 1)" class="btn btn--accent next" @click="nextCommission">{{ mode === 'random' ? '承接下一份委託' : '承接下一關' }} →</button>
       </section>
       <aside class="inspection" aria-label="各房間需求與即時核對結果">
         <div class="inspection-title"><div><p class="eyebrow">設計審查 <span>/ SCHEDULE</span></p><h2>需求核對表</h2></div><span class="count">{{ completeRooms }} / {{ rooms.length }} 室</span></div>
@@ -268,6 +322,11 @@ onBeforeUnmount(finishStroke);
 .studio { --accent: #e6bc87; --draft-ink: #293d43; }
 .desk { width: min(100%, 70rem); margin-inline: auto; padding: clamp(.8rem, 3vw, 2rem); display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(17rem, 1fr); gap: clamp(1rem, 3vw, 2.4rem); align-items: start; }
 .drawing, .inspection { min-width: 0; }
+.commission-mode { width: fit-content; margin-bottom: .9rem; }
+.commission-mode button, .round-picker .btn { min-height: 44px; }
+.commission-mode button { padding-inline: .85rem; white-space: nowrap; }
+.round-picker { display: flex; align-items: center; gap: .65rem; color: var(--text-dim); font-size: .85rem; }
+.random-note { margin: .45rem 0; }
 .project, .inspection-title, .drawing-actions, .tool-heading, .paper-head, .title-block { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 .project h2, .inspection h2 { font-family: var(--font-display); font-weight: 400; }
 .project h2 { font-size: clamp(1.4rem, 3vw, 1.95rem); }

@@ -1,5 +1,7 @@
 /** 格局設計師 — each row-major cell is 1 m². North is the top of the board.
  * The commissions below are specifications, not stored answer layouts. */
+import { edgeNeighbors } from '~/utils/gridWalk';
+
 export type WindowSide = "N" | "E" | "S" | "W";
 export type RoomPair = [string, string];
 export type FloorPlanBoard = (string | null)[];
@@ -121,15 +123,6 @@ export interface FloorPlanProgress {
   mustSeparateOK: boolean[];
 }
 
-function neighbors(cell: number, size: number): number[] {
-  const result: number[] = [];
-  if (cell >= size) result.push(cell - size);
-  if (cell % size < size - 1) result.push(cell + 1);
-  if (cell < size * (size - 1)) result.push(cell + size);
-  if (cell % size > 0) result.push(cell - 1);
-  return result;
-}
-
 /** Reports the current state of each *visible* rule, including on partial boards.
  * Null means unassigned. Unknown room IDs, holes and wrong lengths cannot win.
  * Adjacent means sharing an edge, never a corner or a wrap across two rows. */
@@ -155,7 +148,7 @@ export function evaluateFloorPlan(level: FloorPlanLevel, board: unknown): FloorP
     const stack = group.size ? [group.values().next().value!] : [];
     while (stack.length) {
       const cell = stack.pop()!;
-      if (remaining.delete(cell)) stack.push(...neighbors(cell, size));
+      if (remaining.delete(cell)) stack.push(...edgeNeighbors(cell, size));
     }
     rooms[room.id] = {
       count: group.size,
@@ -167,7 +160,7 @@ export function evaluateFloorPlan(level: FloorPlanLevel, board: unknown): FloorP
 
   const adjacent = ([a, b]: RoomPair) => {
     for (const cell of groups.get(a)!) {
-      if (neighbors(cell, size).some(i => groups.get(b)!.has(i))) return true;
+      if (edgeNeighbors(cell, size).some(i => groups.get(b)!.has(i))) return true;
     }
     return false;
   };
