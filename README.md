@@ -4,11 +4,11 @@ A collection of browser mini-games in Traditional Chinese, built with **Vue 3 + 
 
 Live: https://treeleaves30760.github.io/mini-games/
 
-**52 games** plus a **Daily Challenge**, grouped on the home page:
+**54 games** plus a **Daily Challenge**, grouped on the home page:
 
 | Group | Games |
 | --- | --- |
-| 邏輯 Logic | Sudoku, Minesweeper, Nonogram, Lights Out, Cross Flip (交叉翻燈), Quarter Turn (四格旋盤), Flood It, Binario, One Line, Shikaku, Arrow Out, Pipes, Hashi, Light Up, Tents, Flow, Rush Hour, Water Sort, Skyscrapers, Rullo, Untangle |
+| 邏輯 Logic | Floor Plan Studio (格局設計師), Region Queens (分區皇后), Sudoku, Minesweeper, Nonogram, Lights Out, Cross Flip (交叉翻燈), Quarter Turn (四格旋盤), Flood It, Binario, One Line, Shikaku, Arrow Out, Pipes, Hashi, Light Up, Tents, Flow, Rush Hour, Water Sort, Skyscrapers, Rullo, Untangle |
 | 棋類 Board (local two-player or vs computer) | Gomoku (with Renju forbidden moves), Reversi, Chess, Shogi, Tic-Tac-Toe, Dots & Boxes |
 | 數學 Math | 2048, 15 Puzzle, Make 24, Mastermind, KenKen, Equation Maze, Fraction Balance, Prime Hunter, Countdown Numbers, Function Runner |
 | 文字 Word | Word Guess (5–8 letters, with meanings), Japanese Word Guess (hiragana, with meanings, examples and speech), Word Search |
@@ -18,6 +18,8 @@ Live: https://treeleaves30760.github.io/mini-games/
 
 ### Puzzle guides and shared-device play
 
+- [格局設計師 · Floor Plan Studio](https://treeleaves30760.github.io/mini-games/games/floor-plan/) lets you draw a home to a client's brief. Across five commissions (4×4 to 6×6), assign each 1 m² square to a room. Its area, connectivity, windows, fixed features and shared walls are checked against the brief, not against a picture of one possible answer.
+- [分區皇后 · Region Queens](https://treeleaves30760.github.io/mini-games/games/queens/) is a solo deduction puzzle with 12 original maps across four sizes (5×5 to 8×8), also playable rotated or reflected. Place one queen per row, column and region, with no touching (including diagonally). Distant queens on a diagonal are legal. The puzzle tests check that the answer is unique.
 - Like 關燈? The two links beside its board lead to **交叉翻燈** (flip a whole row and column) and **四格旋盤** (rotate four number tiles together). Both puzzles start from a solved board scrambled by legal, reversible moves. Tests replay solutions through the actual move rules, rather than assuming a random arrangement is reachable. A solution need not be unique.
 - Open **說明** at the upper right of any game for its rules and a spoiler-free starting strategy. In regular Lights Out you can also request the next press for the **current** board: the solver tries the first row and chases remaining lights downward. Daily play keeps the strategy but does not reveal this move.
 - All six games under **棋類** have a **同機雙人** setting: share one phone or computer and follow the side-to-move indicator. Switching modes starts a new match. Computer play remains available; local results do not count toward AI records. Competitive and score games do not have a fixed puzzle solution.

@@ -195,6 +195,41 @@ const GAMES: Game[] = [
         <rect x="92" y="34" width="9" height="30" rx="4" transform="rotate(45 97 28)" fill="var(--text)" opacity="0.7"/>
       </svg>`,
   },
+  /* ===== Spatial logic ===== */
+  {
+    id: "floor-plan",
+    title: "格局設計師",
+    titleEn: "Floor Plan Studio",
+    desc: "依採光、面積與相鄰條件劃房間",
+    accent: "#e6bc87",
+    category: "邏輯",
+    type: "native",
+    to: "/games/floor-plan",
+    available: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <rect x="16" y="20" width="88" height="76" rx="3" fill="var(--accent)" fill-opacity=".12"/>
+      <g stroke="var(--accent)" stroke-linejoin="round" stroke-width="4">
+        <path d="M33 20H16v76h88V20H58M62 20v42h42M16 70h46v26M62 62v8"/>
+        <path d="M33 20v23a23 23 0 0 0 23-23" stroke-width="2" opacity=".85"/>
+        <path d="M79 91h15m-15 9h15" stroke-width="2"/>
+      </g></svg>`,
+  },
+  {
+    id: "queens",
+    title: "分區皇后",
+    titleEn: "Region Queens",
+    desc: "每排、每行、每區各放一后",
+    accent: "#c5a3ef",
+    category: "邏輯",
+    type: "native",
+    to: "/games/queens",
+    available: true,
+    icon: `<svg viewBox="0 0 120 120" fill="none" aria-hidden="true">
+      <rect x="15" y="15" width="90" height="90" rx="5" fill="var(--accent)" fill-opacity=".12"/>
+      <path d="M18 46h28V18m28 0v28h28M18 76h28v26m56-26H76v26" stroke="var(--accent)" stroke-opacity=".45" stroke-width="3"/>
+      <path d="m37 49 14 10 9-20 9 20 14-10-7 26H44z" fill="var(--accent)"/>
+      <path d="M45 82h30" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/></svg>`,
+  },
   {
     id: "arrows",
     title: "箭頭",
