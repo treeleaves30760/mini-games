@@ -84,13 +84,8 @@ function checkResult() {
       saveBest();
     }
     emit("solved", { moves: m });
-    if (props.daily) {
-      overlay.title = "完成";
-      overlay.sub = `用了 ${m} 步`;
-    } else {
-      overlay.title = "完成";
-      overlay.sub = `用了 ${m} 步`;
-    }
+    overlay.title = "完成";
+    overlay.sub = `用了 ${m} 步`;
     overlay.open = true;
     return;
   }
